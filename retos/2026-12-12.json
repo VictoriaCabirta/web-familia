@@ -1,0 +1,8 @@
+{
+  "tipo": "opciones",
+  "titulo": "Pregunta trampa",
+  "enunciado": "Un tren eléctrico va hacia el norte a 100 km/h y el viento sopla hacia el sur. ¿Hacia dónde va el humo?",
+  "opciones": ["Hacia el norte", "Hacia el sur", "Hacia arriba", "No hay humo"],
+  "pistas": ["Fíjate bien en qué tipo de tren es."],
+  "respuestas": ["df72c8448c828a403a0fbdca6f7e23ae1e146b4674dbb3c12b2d267992272c74"]
+}

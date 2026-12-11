@@ -1,0 +1,7 @@
+{
+  "tipo": "numero",
+  "titulo": "Problema",
+  "enunciado": "Si 5 máquinas tardan 5 minutos en hacer 5 piezas, ¿cuántos minutos tardarán 100 máquinas en hacer 100 piezas?",
+  "pistas": ["¿Cuánto tarda una máquina en hacer una pieza?"],
+  "respuestas": ["1ab6baf98391d2c8cc58c4aaa212a1586f6770e3abde29a2480ffe04075c6322"]
+}

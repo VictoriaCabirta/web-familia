@@ -1,0 +1,7 @@
+{
+  "tipo": "texto",
+  "titulo": "Adivinanza",
+  "enunciado": "Tengo dientes y no muerdo,\nte acompaño cada mañana\ny te dejo bien peinado\nantes de salir de casa.",
+  "pistas": ["Lo encontrarás en el baño."],
+  "respuestas": ["0b173bf237ac75eacaaa2be0a31f21502bcc124154f8e863e220cd3f8e1fa9a1"]
+}

@@ -1,0 +1,10 @@
+{
+  "tipo": "texto",
+  "titulo": "Acertijo",
+  "enunciado": "Cuanto más le quitas, más grande se hace. ¿Qué es?",
+  "pistas": ["Se puede hacer con una pala.", "En la playa los niños hacen muchos."],
+  "respuestas": [
+    "b97725eafbd3a956dac3419442cec60b8d6be9794a8c10e905a175ee227ccf59",
+    "035f6b215eba90af7a1fe98b2efb375cb629994e5595493985c25ae2aec1f342"
+  ]
+}

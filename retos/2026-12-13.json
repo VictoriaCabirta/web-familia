@@ -1,0 +1,7 @@
+{
+  "tipo": "numero",
+  "titulo": "Problema",
+  "enunciado": "Un ladrillo pesa un kilo más medio ladrillo. ¿Cuántos kilos pesa el ladrillo?",
+  "pistas": ["No es kilo y medio.", "Si medio ladrillo pesa un kilo…"],
+  "respuestas": ["11db887bede4b87a6fcff65a52d1c1b5f7de4668ec390ec688585e321a7dab3e"]
+}

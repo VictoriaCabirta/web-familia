@@ -1,0 +1,8 @@
+{
+  "tipo": "opciones",
+  "titulo": "Pregunta trampa",
+  "enunciado": "¿Cuántos meses del año tienen 28 días?",
+  "opciones": ["1", "2", "12", "Depende del año"],
+  "pistas": ["La pregunta no dice «solo 28 días»."],
+  "respuestas": ["86e21615563e31d4922dc349bf405c167259f40bb82c1de29cb14b121a4c97cf"]
+}

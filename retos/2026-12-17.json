@@ -1,0 +1,7 @@
+{
+  "tipo": "texto",
+  "titulo": "Adivinanza",
+  "enunciado": "Blanco por dentro,\nverde por fuera.\nSi quieres que te lo diga,\nespera.",
+  "pistas": ["Es una fruta.", "La respuesta está escondida en el propio texto."],
+  "respuestas": ["c3a988fe6e294b27c11b06b8da06d3effec654febc732d70c7bf5707a397b787"]
+}
