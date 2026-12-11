@@ -3,6 +3,7 @@ import { PRIMER_MES, ULTIMO_MES } from './config.ts';
 import { leerRegistro } from './lib/almacen.ts';
 import {
   TEXTO_ESTADO,
+  colorCamino,
   diasDelMes,
   disponer,
   empiezaArriba,
@@ -201,20 +202,44 @@ function montarCalendario(): void {
     const a = Math.max(100, alto);
     const ox = (ancho - w) / 2;
     const dias = diasDelMes(mes);
-    const { puntos, radio, camino } = disponer(w, a, dias.length, empiezaArriba(mes));
+    const { puntos, radio, tramos } = disponer(w, a, dias.length, empiezaArriba(mes));
+    const n = dias.length;
+
+    const mapa = s('svg', { class: 'mapa', viewBox: `${-ox} 0 ${ancho} ${a}`, width: ancho, height: a });
+    const degradados = s('defs');
+    const camino = s('g', { class: 'camino', 'stroke-width': Math.max(4, radio * 0.28) });
+    mapa.append(degradados, camino);
+
+    // Cada tramo lleva un degradado del color de su día de inicio al de su día final, así el color
+    // avanza a lo largo de la línea (y no solo de arriba abajo).
+    function tramo(d: string, desde: { x: number; y: number }, hasta: { x: number; y: number }, t0: number, t1: number): void {
+      const id = `tramo-${mes}-${camino.childElementCount}`;
+      degradados.append(
+        s(
+          'linearGradient',
+          { id, gradientUnits: 'userSpaceOnUse', x1: desde.x, y1: desde.y, x2: hasta.x, y2: hasta.y },
+          s('stop', { offset: 0, 'stop-color': colorCamino(mes, t0) }),
+          s('stop', { offset: 1, 'stop-color': colorCamino(mes, t1) }),
+        ),
+      );
+      camino.append(s('path', { d, stroke: `url(#${id})` }));
+    }
 
     // El camino entra por el borde izquierdo desde el mes anterior y sale por el derecho hacia el
-    // siguiente, a la misma altura, para que al deslizar se vea una sola línea continua.
+    // siguiente, a la misma altura, para que al deslizar se vea una sola línea continua. En el
+    // borde derecho ya tiene el color con el que empieza el mes siguiente.
     const primero = puntos[0];
     const ultimo = puntos.at(-1)!;
     const i = meses.indexOf(mes);
-    const d =
-      (i > 0 ? `M${-ox} ${primero.y} L${primero.x} ${primero.y} ` : '') +
-      camino +
-      (i < meses.length - 1 ? ` L${w + ox} ${ultimo.y}` : '');
-
-    const mapa = s('svg', { class: 'mapa', viewBox: `${-ox} 0 ${ancho} ${a}`, width: ancho, height: a });
-    mapa.append(s('path', { class: 'camino', d, 'stroke-width': Math.max(3, radio * 0.22) }));
+    if (i > 0) {
+      const borde = { x: -ox, y: primero.y };
+      tramo(`M${borde.x} ${borde.y} L${primero.x} ${primero.y}`, borde, primero, 0, 0);
+    }
+    tramos.forEach((d, k) => tramo(d, puntos[k], puntos[k + 1], k / n, (k + 1) / n));
+    if (i < meses.length - 1) {
+      const borde = { x: w + ox, y: ultimo.y };
+      tramo(`M${ultimo.x} ${ultimo.y} L${borde.x} ${borde.y}`, ultimo, borde, (n - 1) / n, 1);
+    }
 
     dias.forEach((fecha, i) => {
       const { x, y } = puntos[i];

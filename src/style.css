@@ -154,9 +154,7 @@ button.flecha:disabled {
 
 .camino {
   fill: none;
-  stroke: var(--camino);
   stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .dia {

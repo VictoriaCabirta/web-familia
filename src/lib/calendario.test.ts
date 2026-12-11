@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diasDelMes, disponer, empiezaArriba, estadoDia, mesesEntre, nombreMes, sumarMeses } from './calendario.ts';
+import { colorCamino, diasDelMes, disponer, empiezaArriba, repartir, estadoDia, mesesEntre, nombreMes, sumarMeses } from './calendario.ts';
 
 describe('meses', () => {
   it('cuenta los días de cada mes', () => {
@@ -52,8 +52,9 @@ describe('disponer', () => {
 
   it.each(casos)('en %ix%i con %i días', (ancho, alto, n) => {
     for (const arriba of [true, false]) {
-      const { puntos, radio, filas } = disponer(ancho, alto, n, arriba);
+      const { puntos, radio, filas, tramos } = disponer(ancho, alto, n, arriba);
       expect(puntos).toHaveLength(n);
+      expect(tramos).toHaveLength(n - 1);
       expect(filas.reduce((a, b) => a + b)).toBe(n);
 
       // Filas impares y repartidas a partes iguales: ninguna con días sueltos.
@@ -88,7 +89,26 @@ describe('disponer', () => {
     expect(enero.puntos.at(-1)!.y).toBe(febrero.puntos[0].y);
   });
 
+  it('intercala filas largas y cortas', () => {
+    expect(repartir(31, 9)).toEqual([3, 4, 3, 4, 3, 4, 3, 4, 3]);
+    expect(repartir(31, 5)).toEqual([6, 6, 7, 6, 6]);
+    expect(repartir(33, 5)).toEqual([7, 6, 7, 6, 7]);
+    expect(repartir(30, 5)).toEqual([6, 6, 6, 6, 6]);
+  });
+
   it('usa más días por fila en pantallas anchas que en móviles', () => {
     expect(disponer(1100, 620, 31).filas[0]).toBeGreaterThan(disponer(366, 640, 31).filas[0]);
+  });
+});
+
+describe('colorCamino', () => {
+  it('cada mes acaba con el color con el que empieza el siguiente', () => {
+    expect(colorCamino('2026-12', 1)).toBe(colorCamino('2027-01', 0));
+    expect(colorCamino('2027-01', 1)).toBe(colorCamino('2027-02', 0));
+  });
+
+  it('tiene 12 colores de inicio distintos', () => {
+    const meses = Array.from({ length: 12 }, (_, i) => `2027-${String(i + 1).padStart(2, '0')}`);
+    expect(new Set(meses.map((m) => colorCamino(m, 0))).size).toBe(12);
   });
 });

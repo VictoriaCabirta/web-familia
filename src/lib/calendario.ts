@@ -75,8 +75,8 @@ export interface Disposicion {
   puntos: Punto[];
   /** Radio de los puntos. */
   radio: number;
-  /** Atributo «d» del camino SVG que une los puntos. */
-  camino: string;
+  /** Atributo «d» de cada tramo del camino: tramos[i] une el día i con el i + 1 (desde 0). */
+  tramos: string[];
   /** Días de cada fila, en el orden del camino. */
   filas: number[];
 }
@@ -86,7 +86,8 @@ export interface Disposicion {
  * unidas por curvas en los extremos:
  * - Número impar de filas: el primer día queda a la izquierda y el último a la derecha.
  * - Los días se reparten a partes iguales (las filas se diferencian como mucho en uno), así que la
- *   última fila nunca se queda con unos pocos días sueltos. Cada fila ocupa todo el ancho.
+ *   última fila nunca se queda con unos pocos días sueltos. Las filas largas se intercalan entre
+ *   las cortas. Cada fila ocupa todo el ancho.
  * - Se elige el número de filas que deja los puntos más grandes.
  */
 export function disponer(ancho: number, alto: number, n: number, arriba = true): Disposicion {
@@ -114,8 +115,7 @@ export function disponer(ancho: number, alto: number, n: number, arriba = true):
   }
 
   const { filas: numFilas, sy, mx } = mejor ?? { filas: 3, sy: (alto - 2 * my) / 2, mx: 4 };
-  const base = Math.floor(n / numFilas);
-  const filas = Array.from({ length: numFilas }, (_, i) => base + (i < n % numFilas ? 1 : 0));
+  const filas = repartir(n, numFilas);
 
   const puntos: Punto[] = [];
   filas.forEach((cuantos, fila) => {
@@ -127,27 +127,47 @@ export function disponer(ancho: number, alto: number, n: number, arriba = true):
     }
   });
 
-  let camino = '';
-  puntos.forEach((p, i) => {
-    if (i === 0) {
-      camino = `M${p.x} ${p.y}`;
-      return;
-    }
+  // Un tramo por cada par de días seguidos, para poder darle a cada uno su propio color.
+  const tramos: string[] = [];
+  for (let i = 1; i < puntos.length; i++) {
     const previo = puntos[i - 1];
+    const p = puntos[i];
     if (p.y === previo.y) {
-      camino += ` L${p.x} ${p.y}`;
+      tramos.push(`M${previo.x} ${previo.y} L${p.x} ${p.y}`);
     } else {
       // Media vuelta hacia fuera: por la derecha en el borde derecho, por la izquierda en el izquierdo.
       const r = redondear(Math.abs(p.y - previo.y) / 2);
       const derecha = p.x > ancho / 2;
       const baja = p.y > previo.y;
-      camino += ` A${r} ${r} 0 0 ${derecha === baja ? 1 : 0} ${p.x} ${p.y}`;
+      tramos.push(`M${previo.x} ${previo.y} A${r} ${r} 0 0 ${derecha === baja ? 1 : 0} ${p.x} ${p.y}`);
     }
-  });
+  }
 
   const pasoMinimo = (ancho - 2 * mx) / (Math.max(...filas) - 1);
   const radio = redondear(Math.max(9, Math.min(30, my - 4, Math.min(pasoMinimo, sy) * 0.3)));
-  return { puntos, radio, camino, filas };
+  return { puntos, radio, tramos, filas };
+}
+
+/**
+ * Reparte n días en un número de filas que se diferencian como mucho en uno, intercalando las
+ * largas entre las cortas lo más uniformemente posible: 4,3,4,3… o 6,6,7,6,6.
+ */
+export function repartir(n: number, numFilas: number): number[] {
+  const base = Math.floor(n / numFilas);
+  const largas = n % numFilas;
+  const acumuladas = (i: number) => Math.floor((i * largas) / numFilas + 0.5);
+  return Array.from({ length: numFilas }, (_, i) => base + acumuladas(i + 1) - acumuladas(i));
+}
+
+/**
+ * Color del camino. Cada mes empieza en uno de 12 colores repartidos por el círculo cromático
+ * (enero rojo, febrero naranja, marzo amarillo…, diciembre rosa) y, a lo largo del mes, pasa poco
+ * a poco al color del mes siguiente. t va de 0 (inicio del mes) a 1 (inicio del mes siguiente).
+ */
+export function colorCamino(mes: string, t: number): string {
+  const [, m] = partes(mes);
+  const tono = (25 + 30 * (m - 1 + t)) % 360;
+  return `oklch(0.72 0.16 ${redondear(tono)})`;
 }
 
 function redondear(n: number): number {
