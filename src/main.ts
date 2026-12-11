@@ -1,5 +1,14 @@
 import './style.css';
-import { guardarDia, leerRegistro } from './lib/almacen.ts';
+import { PRIMER_MES, ULTIMO_MES } from './config.ts';
+import { leerRegistro } from './lib/almacen.ts';
+import {
+  TEXTO_ESTADO,
+  diasDelMes,
+  disponer,
+  estadoDia,
+  mesesEntre,
+  nombreMes,
+} from './lib/calendario.ts';
 import type { DatosClave } from './lib/cifrado.ts';
 import {
   cargarRetos,
@@ -11,27 +20,17 @@ import {
   urlFoto,
 } from './lib/datos.ts';
 import { FORMATO_FECHA, fechaLegible, hoyLocal } from './lib/fecha.ts';
-import { felicitacion } from './lib/felicitaciones.ts';
-import { calcularRacha, type EstadoDia } from './lib/racha.ts';
-import { esCorrecta } from './lib/respuesta.ts';
-import type { Foto, Reto, Retos } from './lib/tipos.ts';
-
-type Hijo = Node | string | null | false | undefined;
-
-function h<K extends keyof HTMLElementTagNameMap>(
-  etiqueta: K,
-  props: Partial<HTMLElementTagNameMap[K]> = {},
-  ...hijos: Hijo[]
-): HTMLElementTagNameMap[K] {
-  const el = Object.assign(document.createElement(etiqueta), props);
-  for (const hijo of hijos) if (hijo) el.append(hijo);
-  return el;
-}
+import { calcularRacha, type EstadoDia, type Registro } from './lib/racha.ts';
+import type { Foto, Retos } from './lib/tipos.ts';
+import { h, s } from './ui/dom.ts';
+import { contenidoDia } from './ui/reto.ts';
 
 const app = document.querySelector<HTMLElement>('#app')!;
-let clave: CryptoKey;
+const sinMovimiento = matchMedia('(prefers-reduced-motion: reduce)');
+
 let retos: Retos = {};
-let diaPintado = '';
+let verFoto: (foto: Foto) => Promise<string> = () => Promise.reject(new Error('Sin clave'));
+let recargarDatos: () => Promise<Retos> = async () => retos;
 
 // ── Entrada con contraseña ───────────────────────────────────────────────────
 
@@ -63,14 +62,18 @@ function pedirContrasena(datos: DatosClave, aviso: string): Promise<CryptoKey> {
     });
 
     app.replaceChildren(
-      h('header', { className: 'cabecera' }, h('h1', {}, 'Reto del día')),
       h(
-        'section',
-        { className: 'tarjeta entrada' },
-        h('p', {}, aviso),
-        formulario,
-        mensaje,
-        h('p', { className: 'nota' }, 'Solo hay que escribirla una vez en cada dispositivo.'),
+        'div',
+        { className: 'centrado' },
+        h('h1', {}, 'Retos de la familia'),
+        h(
+          'section',
+          { className: 'tarjeta' },
+          h('p', {}, aviso),
+          formulario,
+          mensaje,
+          h('p', { className: 'nota' }, 'Solo hay que escribirla una vez en cada dispositivo.'),
+        ),
       ),
     );
     campo.focus();
@@ -78,15 +81,24 @@ function pedirContrasena(datos: DatosClave, aviso: string): Promise<CryptoKey> {
 }
 
 async function arrancar(): Promise<void> {
+  if (import.meta.env.DEV && new URLSearchParams(location.search).has('demo')) {
+    const { datosDemo } = await import('./demo.ts');
+    const demo = datosDemo();
+    retos = demo.retos;
+    verFoto = demo.urlFoto;
+    montarCalendario();
+    return;
+  }
+
   let datos: DatosClave;
   try {
     datos = await leerDatosClave();
   } catch {
-    app.replaceChildren(h('section', { className: 'tarjeta vacia' }, h('p', {}, 'Todavía no hay retos publicados.')));
+    app.replaceChildren(h('div', { className: 'centrado' }, h('p', {}, 'Todavía no hay retos publicados.')));
     return;
   }
   const yaHabiaEntrado = hayClaveGuardada();
-  clave =
+  const clave =
     (await claveGuardada(datos)) ??
     (await pedirContrasena(
       datos,
@@ -94,217 +106,270 @@ async function arrancar(): Promise<void> {
         ? 'La contraseña ha cambiado. Pide la nueva a la familia.'
         : 'Esta web es solo para la familia. Escribe la contraseña para entrar.',
     ));
-  await recargarRetos();
-  window.addEventListener('hashchange', pintar);
-  // Si la pestaña se queda abierta, al volver otro día carga y muestra el reto nuevo.
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && hoyLocal() !== diaPintado) void recargarRetos();
-  });
-}
-
-async function recargarRetos(): Promise<void> {
+  verFoto = (foto) => urlFoto(clave, foto);
+  recargarDatos = () => cargarRetos(clave);
   try {
-    retos = await cargarRetos(clave);
+    retos = await recargarDatos();
   } catch {
     // Probablemente se cambió la contraseña con la página abierta.
     olvidarClave();
     location.reload();
     return;
   }
-  pintar();
+  montarCalendario();
 }
 
-// ── Reto del día ─────────────────────────────────────────────────────────────
+// ── Calendario ───────────────────────────────────────────────────────────────
 
-function fechaPedida(hoy: string): string {
-  const pedida = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
-  return FORMATO_FECHA.test(pedida) && pedida < hoy ? pedida : hoy;
-}
+function montarCalendario(): void {
+  let hoy = hoyLocal();
+  let meses: string[] = [];
+  let indice = 0;
+  let diaAbierto: string | null = null;
+  let abiertoDesdeCalendario = false;
 
-function enlaceDia(fecha: string, hoy: string): string {
-  return fecha === hoy ? '#/' : `#/${fecha}`;
-}
+  const racha = h('p', { className: 'racha', title: 'Días seguidos resolviendo el reto el mismo día' });
+  const titulo = h('h2', { className: 'titulo-mes', ariaLive: 'polite' });
+  const anterior = h('button', { type: 'button', className: 'flecha', ariaLabel: 'Mes anterior' }, '‹');
+  const siguiente = h('button', { type: 'button', className: 'flecha', ariaLabel: 'Mes siguiente' }, '›');
+  const carril = h('div', { className: 'meses' });
+  const contenidoDialogo = h('div', { className: 'dia-contenido' });
+  const dialogo = h('dialog', { className: 'dia' }, contenidoDialogo);
+  const salir = h('button', { type: 'button', className: 'secundario salir' }, 'Salir');
 
-function pintar(): void {
-  const hoy = hoyLocal();
-  diaPintado = hoy;
-  const fecha = fechaPedida(hoy);
-  const fechas = Object.keys(retos)
-    .filter((f) => f <= hoy)
-    .sort();
-  const reto = retos[fecha];
+  const muestra = (clase: string, texto: string) =>
+    h('span', {}, h('i', { className: `muestra ${clase}`, ariaHidden: 'true' }), texto);
 
-  const registro = leerRegistro();
-  const racha = calcularRacha(fechas, registro, hoy);
-  const estado: EstadoDia = registro[fecha] ?? { intentos: 0, pistas: 0 };
+  app.replaceChildren(
+    h(
+      'div',
+      { className: 'pantalla' },
+      h('header', { className: 'barra' }, h('h1', {}, 'Retos de la familia'), racha),
+      h('nav', { className: 'selector-mes', ariaLabel: 'Meses' }, anterior, titulo, siguiente),
+      carril,
+      h(
+        'footer',
+        { className: 'leyenda' },
+        muestra('hecho', 'Hecho'),
+        muestra('hoy', 'Hoy'),
+        muestra('pendiente', 'Pendiente'),
+        muestra('futuro', 'Próximo'),
+        muestra('sin-reto', 'Sin reto'),
+        salir,
+      ),
+    ),
+    dialogo,
+  );
 
-  const anterior = fechas.filter((f) => f < fecha).at(-1);
-  const siguiente = fecha < hoy ? (fechas.find((f) => f > fecha) ?? hoy) : undefined;
+  // Meses: el rango configurado, ampliado con el mes actual y los meses que tengan retos.
+  function calcularMeses(): string[] {
+    const fechas = Object.keys(retos).sort();
+    const candidatos = [PRIMER_MES, ULTIMO_MES, hoy.slice(0, 7)];
+    if (fechas.length > 0) candidatos.push(fechas[0].slice(0, 7), fechas.at(-1)!.slice(0, 7));
+    candidatos.sort();
+    return mesesEntre(candidatos[0], candidatos.at(-1)!);
+  }
 
-  const salir = h('button', { type: 'button', className: 'secundario' }, 'Salir en este dispositivo');
+  function crearPantallasDeMes(): void {
+    meses = calcularMeses();
+    carril.replaceChildren(
+      ...meses.map((mes) => h('section', { className: 'mes', ariaLabel: nombreMes(mes) })),
+    );
+  }
+
+  function dibujar(): void {
+    const registro = leerRegistro();
+    const { actual, mejor } = calcularRacha(
+      Object.keys(retos).filter((f) => f <= hoy),
+      registro,
+      hoy,
+    );
+    racha.replaceChildren(`🔥 ${actual}`, h('span', { className: 'record' }, ` · récord ${mejor}`));
+    racha.ariaLabel = `Racha: ${actual} ${actual === 1 ? 'día' : 'días'}. Récord: ${mejor}.`;
+
+    const pantallas = carril.children;
+    meses.forEach((mes, i) => {
+      const pantalla = pantallas[i] as HTMLElement;
+      pantalla.replaceChildren(mapaDelMes(mes, pantalla.clientWidth, pantalla.clientHeight, registro));
+    });
+  }
+
+  function mapaDelMes(mes: string, ancho: number, alto: number, registro: Registro): SVGElement {
+    const margen = 12;
+    const w = Math.max(100, Math.min(ancho - 2 * margen, 1100));
+    const a = Math.max(100, alto - 2 * margen);
+    const dias = diasDelMes(mes);
+    const { puntos, radio, camino } = disponer(w, a, dias.length);
+
+    const mapa = s('svg', { class: 'mapa', viewBox: `0 0 ${w} ${a}`, width: w, height: a });
+    mapa.append(s('path', { class: 'camino', d: camino, 'stroke-width': Math.max(3, radio * 0.22) }));
+
+    dias.forEach((fecha, i) => {
+      const { x, y } = puntos[i];
+      const estado = estadoDia(fecha, hoy, fecha in retos, Boolean(registro[fecha]?.resueltoEl));
+      const r = estado === 'sin-reto' ? radio * 0.55 : radio;
+      const esHoy = fecha === hoy;
+      mapa.append(
+        s(
+          'a',
+          {
+            href: `#/${fecha}`,
+            class: `dia ${estado}${esHoy ? ' es-hoy' : ''}`,
+            'aria-label': `${fechaLegible(fecha)}: ${esHoy ? 'hoy, ' : ''}${TEXTO_ESTADO[estado]}`,
+          },
+          estado === 'hoy' && s('circle', { class: 'pulso', cx: x, cy: y, r }),
+          s('circle', { class: 'punto', cx: x, cy: y, r }),
+          s(
+            'text',
+            {
+              class: 'numero',
+              x,
+              y,
+              'font-size': redondear(r * (estado === 'sin-reto' ? 1.05 : 0.85)),
+              'text-anchor': 'middle',
+              'dominant-baseline': 'central',
+            },
+            String(i + 1),
+          ),
+        ),
+      );
+    });
+    return mapa;
+  }
+
+  function actualizarCabecera(): void {
+    titulo.textContent = nombreMes(meses[indice]);
+    anterior.disabled = indice === 0;
+    siguiente.disabled = indice === meses.length - 1;
+  }
+
+  function irAMes(i: number, suave = true): void {
+    indice = Math.max(0, Math.min(meses.length - 1, i));
+    carril.scrollTo({ left: indice * carril.clientWidth, behavior: suave && !sinMovimiento.matches ? 'smooth' : 'auto' });
+    actualizarCabecera();
+  }
+
+  // ── Ventana de un día ──
+
+  function pintarDia(): void {
+    if (!diaAbierto) return;
+    const fecha = diaAbierto;
+    const registro = leerRegistro();
+    const estado: EstadoDia = registro[fecha] ?? { intentos: 0, pistas: 0 };
+    const cerrar = h('button', { type: 'button', className: 'cerrar', ariaLabel: 'Cerrar' }, '×');
+    cerrar.addEventListener('click', () => dialogo.close());
+    contenidoDialogo.replaceChildren(
+      h(
+        'header',
+        { className: 'dia-cabecera' },
+        h('p', { className: 'dia-fecha' }, fecha === hoy ? `Hoy, ${fechaLegible(fecha)}` : fechaLegible(fecha)),
+        cerrar,
+      ),
+      contenidoDia(fecha, hoy, retos[fecha], estado, {
+        urlFoto: verFoto,
+        alResolver: () => {
+          dibujar();
+          pintarDia();
+        },
+      }),
+    );
+  }
+
+  function abrirDia(fecha: string): void {
+    diaAbierto = fecha;
+    const i = meses.indexOf(fecha.slice(0, 7));
+    if (i >= 0 && i !== indice) irAMes(i, false);
+    pintarDia();
+    if (!dialogo.open) dialogo.showModal();
+    contenidoDialogo.querySelector<HTMLInputElement>('input')?.focus();
+  }
+
+  function fechaDeLaRuta(): string | null {
+    const ruta = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
+    return FORMATO_FECHA.test(ruta) ? ruta : null;
+  }
+
+  function seguirRuta(): void {
+    const fecha = fechaDeLaRuta();
+    if (fecha) {
+      abrirDia(fecha);
+    } else if (dialogo.open) {
+      diaAbierto = null;
+      dialogo.close();
+    }
+  }
+
+  dialogo.addEventListener('close', () => {
+    if (!diaAbierto) return; // Ya cerrado por la ruta (botón atrás).
+    diaAbierto = null;
+    if (abiertoDesdeCalendario) history.back();
+    else history.replaceState(null, '', location.pathname + location.search);
+    abiertoDesdeCalendario = false;
+  });
+  // Clic fuera de la ventana: la cierra.
+  dialogo.addEventListener('click', (e) => {
+    if (e.target === dialogo) dialogo.close();
+  });
+  carril.addEventListener('click', (e) => {
+    if ((e.target as Element).closest('a.dia')) abiertoDesdeCalendario = true;
+  });
+  window.addEventListener('hashchange', seguirRuta);
+
+  // ── Navegación entre meses: deslizar, flechas de pantalla y teclado ──
+
+  anterior.addEventListener('click', () => irAMes(indice - 1));
+  siguiente.addEventListener('click', () => irAMes(indice + 1));
+  carril.addEventListener(
+    'scroll',
+    () => {
+      const i = Math.round(carril.scrollLeft / carril.clientWidth);
+      if (i !== indice && i >= 0 && i < meses.length) {
+        indice = i;
+        actualizarCabecera();
+      }
+    },
+    { passive: true },
+  );
+  document.addEventListener('keydown', (e) => {
+    if (dialogo.open || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === 'ArrowLeft') irAMes(indice - 1);
+    if (e.key === 'ArrowRight') irAMes(indice + 1);
+  });
+
+  new ResizeObserver(() => {
+    dibujar();
+    carril.scrollLeft = indice * carril.clientWidth;
+  }).observe(carril);
+
   salir.addEventListener('click', () => {
     olvidarClave();
     location.reload();
   });
 
-  app.replaceChildren(
-    h(
-      'header',
-      { className: 'cabecera' },
-      h('h1', {}, 'Reto del día'),
-      h(
-        'p',
-        { className: 'racha', title: 'Días seguidos resolviendo el reto el mismo día' },
-        `🔥 ${racha.actual} ${racha.actual === 1 ? 'día' : 'días'}`,
-        h('span', { className: 'record' }, ` · récord ${racha.mejor}`),
-      ),
-    ),
-    h(
-      'nav',
-      { className: 'navegacion', ariaLabel: 'Días' },
-      anterior
-        ? h('a', { href: enlaceDia(anterior, hoy), ariaLabel: 'Reto anterior' }, '←')
-        : h('span', { className: 'hueco' }),
-      h('span', { className: 'fecha' }, fecha === hoy ? `Hoy, ${fechaLegible(fecha)}` : fechaLegible(fecha)),
-      siguiente
-        ? h('a', { href: enlaceDia(siguiente, hoy), ariaLabel: 'Reto siguiente' }, '→')
-        : h('span', { className: 'hueco' }),
-    ),
-    reto ? tarjetaReto(fecha, hoy, reto, estado) : tarjetaVacia(fecha, hoy),
-    h('footer', { className: 'pie' }, salir),
-  );
-}
-
-function imagen(foto: Foto, alt: string): HTMLElement {
-  const img = h('img', { className: 'foto', alt, width: foto.ancho, height: foto.alto, decoding: 'async' });
-  urlFoto(clave, foto).then(
-    (url) => (img.src = url),
-    () => img.replaceWith(h('p', { className: 'nota' }, 'No se pudo cargar la foto.')),
-  );
-  return img;
-}
-
-function tarjetaVacia(fecha: string, hoy: string): HTMLElement {
-  return h(
-    'section',
-    { className: 'tarjeta vacia' },
-    h('p', {}, fecha === hoy ? 'Hoy no hay reto. ¡Vuelve mañana!' : 'Este día no hubo reto.'),
-  );
-}
-
-function tarjetaReto(fecha: string, hoy: string, reto: Reto, estado: EstadoDia): HTMLElement {
-  const tarjeta = h(
-    'section',
-    { className: 'tarjeta' },
-    h('p', { className: 'etiqueta' }, reto.titulo),
-    h('p', { className: 'enunciado' }, reto.enunciado),
-    reto.foto && imagen(reto.foto, 'Foto del reto'),
-  );
-
-  if (estado.resueltoEl) {
-    tarjeta.append(bloqueExito(fecha, reto, estado));
-    return tarjeta;
-  }
-
-  const aviso = h('p', { className: 'aviso', role: 'status' });
-
-  function comprobar(valor: string, origen: HTMLElement): void {
-    if (valor.trim() === '') return;
-    estado.intentos++;
-    const acierto = esCorrecta(reto.tipo, reto.respuestas, valor);
-    if (acierto) estado.resueltoEl = hoyLocal();
-    guardarDia(fecha, estado);
-    if (acierto) {
-      pintar();
+  // Si la pestaña se queda abierta, al volver otro día recarga los retos y se mueve al mes actual.
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState !== 'visible' || hoyLocal() === hoy) return;
+    try {
+      retos = await recargarDatos();
+    } catch {
+      olvidarClave();
+      location.reload();
       return;
     }
-    aviso.textContent = 'No es correcto. ¡Prueba otra vez!';
-    tarjeta.classList.remove('fallo');
-    void tarjeta.offsetWidth; // Reinicia la animación.
-    tarjeta.classList.add('fallo');
-    if (origen instanceof HTMLButtonElement) origen.disabled = true;
-  }
-
-  if (reto.tipo === 'opciones') {
-    tarjeta.append(
-      h(
-        'div',
-        { className: 'opciones' },
-        ...(reto.opciones ?? []).map((opcion) => {
-          const boton = h('button', { type: 'button', className: 'opcion' }, opcion);
-          boton.addEventListener('click', () => comprobar(opcion, boton));
-          return boton;
-        }),
-      ),
-    );
-  } else {
-    const campo = h('input', {
-      type: 'text',
-      name: 'respuesta',
-      autocomplete: 'off',
-      placeholder: reto.tipo === 'numero' ? 'Escribe un número' : 'Tu respuesta',
-      inputMode: reto.tipo === 'numero' ? 'decimal' : 'text',
-      ariaLabel: 'Respuesta',
-    });
-    const formulario = h('form', { className: 'formulario' }, campo, h('button', { type: 'submit' }, 'Comprobar'));
-    formulario.addEventListener('submit', (e) => {
-      e.preventDefault();
-      comprobar(campo.value, campo);
-      campo.select();
-    });
-    tarjeta.append(formulario);
-    if (fecha === hoy && !reto.foto) queueMicrotask(() => campo.focus());
-  }
-
-  tarjeta.append(aviso, bloquePistas(fecha, reto, estado));
-  return tarjeta;
-}
-
-function bloqueExito(fecha: string, reto: Reto, estado: EstadoDia): HTMLElement {
-  const intentos = `${estado.intentos} ${estado.intentos === 1 ? 'intento' : 'intentos'}`;
-  const pistas = estado.pistas > 0 ? ` y ${estado.pistas} ${estado.pistas === 1 ? 'pista' : 'pistas'}` : '';
-  const respuesta =
-    reto.tipo === 'opciones'
-      ? reto.opciones?.find((o) => esCorrecta('opciones', reto.respuestas, o))
-      : reto.respuestas[0];
-  return h(
-    'div',
-    { className: 'exito' },
-    h('p', { className: 'felicitacion' }, reto.premio?.mensaje ?? felicitacion(fecha)),
-    reto.premio?.foto && imagen(reto.premio.foto, 'Foto de premio'),
-    h(
-      'p',
-      { className: 'detalle' },
-      respuesta && `Respuesta: ${respuesta}. `,
-      `Resuelto en ${intentos}${pistas}.`,
-      estado.resueltoEl !== fecha && ' Resuelto otro día: no suma a la racha.',
-    ),
-  );
-}
-
-function bloquePistas(fecha: string, reto: Reto, estado: EstadoDia): HTMLElement {
-  const pistas = reto.pistas ?? [];
-  const bloque = h('div', { className: 'pistas' });
-  if (pistas.length === 0) return bloque;
-
-  const lista = h('ol', {});
-  const boton = h('button', { type: 'button', className: 'secundario' });
-
-  function actualizar(): void {
-    lista.replaceChildren(...pistas.slice(0, estado.pistas).map((p) => h('li', {}, p)));
-    boton.hidden = estado.pistas >= pistas.length;
-    boton.textContent = `Pedir pista (${estado.pistas + 1} de ${pistas.length})`;
-  }
-
-  boton.addEventListener('click', () => {
-    estado.pistas = Math.min(estado.pistas + 1, pistas.length);
-    guardarDia(fecha, estado);
-    actualizar();
+    hoy = hoyLocal();
+    crearPantallasDeMes();
+    dibujar();
+    irAMes(meses.indexOf(hoy.slice(0, 7)), false);
   });
 
-  actualizar();
-  bloque.append(lista, boton);
-  return bloque;
+  crearPantallasDeMes();
+  dibujar();
+  irAMes(meses.indexOf(hoy.slice(0, 7)), false);
+  seguirRuta();
+}
+
+function redondear(n: number): number {
+  return Math.round(n * 10) / 10;
 }
 
 void arrancar();

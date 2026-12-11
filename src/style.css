@@ -3,12 +3,21 @@
   --tarjeta: #ffffff;
   --texto: #2b2622;
   --suave: #7a6f66;
-  --borde: #e8dfd4;
+  --borde: #e3d9cd;
   --acento: #d9642b;
   --acento-texto: #ffffff;
   --exito: #2f7d4f;
   --exito-fondo: #e7f4ec;
   --error: #b3261e;
+
+  /* Calendario */
+  --tinta: #1f1b18;
+  --camino: #cfc3b5;
+  --hecho: #2563eb;
+  --hoy: #16a34a;
+  --pendiente: #f59e0b;
+  --numero: #ffffff;
+
   color-scheme: light dark;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   line-height: 1.5;
@@ -28,6 +37,13 @@
     --exito: #7fd3a0;
     --exito-fondo: #1f3328;
     --error: #ff8a80;
+
+    --tinta: #ece5dc;
+    --camino: #4a423a;
+    --hecho: #5b8cff;
+    --hoy: #34d27a;
+    --pendiente: #fbbf24;
+    --numero: #1c1916;
   }
 }
 
@@ -39,28 +55,32 @@ body {
   margin: 0;
 }
 
-#app {
-  max-width: 34rem;
-  margin: 0 auto;
-  padding: 1.5rem 1rem 3rem;
-}
-
-.cabecera {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-  flex-wrap: wrap;
-}
-
 h1 {
   margin: 0;
-  font-size: 1.6rem;
+  font-size: 1.25rem;
+}
+
+/* ── Pantalla principal ─────────────────────────────────────────────────── */
+
+.pantalla {
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  overflow: hidden;
+}
+
+.barra {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 1rem 0;
 }
 
 .racha {
   margin: 0;
-  font-weight: 600;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .record {
@@ -68,53 +88,285 @@ h1 {
   font-weight: 400;
 }
 
-.navegacion {
+.selector-mes {
   display: grid;
-  grid-template-columns: 2.5rem 1fr 2.5rem;
+  grid-template-columns: 3rem 1fr 3rem;
   align-items: center;
-  margin: 1.25rem 0 0.75rem;
+  padding: 0.25rem 0.5rem;
   text-align: center;
 }
 
-.navegacion a,
-.hueco {
-  width: 2.5rem;
-  height: 2.5rem;
+.titulo-mes {
+  margin: 0;
+  font-size: 1.5rem;
 }
 
-.navegacion a {
-  display: grid;
-  place-items: center;
+button.flecha {
+  width: 3rem;
+  height: 3rem;
+  padding: 0;
   border-radius: 50%;
+  background: transparent;
   color: var(--texto);
-  text-decoration: none;
-  font-size: 1.2rem;
+  font-size: 2rem;
+  font-weight: 400;
+  line-height: 1;
 }
 
-.navegacion a:hover {
+button.flecha:hover:not(:disabled) {
   background: var(--borde);
 }
 
-.fecha {
+button.flecha:disabled {
+  opacity: 0.2;
+  text-decoration: none;
+}
+
+/* Carrusel de meses: se desliza con el dedo y encaja mes a mes. */
+.meses {
+  display: flex;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.meses::-webkit-scrollbar {
+  display: none;
+}
+
+.mes {
+  flex: 0 0 100%;
+  display: grid;
+  place-items: center;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.mapa {
+  display: block;
+  overflow: visible;
+}
+
+.camino {
+  fill: none;
+  stroke: var(--camino);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.dia {
+  cursor: pointer;
+}
+
+.dia .punto {
+  fill: var(--tinta);
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.15s;
+}
+
+.dia .numero {
+  fill: var(--numero);
+  font-weight: 700;
+  pointer-events: none;
+  user-select: none;
+}
+
+.dia.hecho .punto {
+  fill: var(--hecho);
+}
+
+.dia.hoy .punto {
+  fill: var(--hoy);
+}
+
+.dia.pendiente .punto {
+  fill: var(--pendiente);
+}
+
+.dia.sin-reto .punto {
+  fill: var(--fondo);
+  stroke: var(--camino);
+  stroke-width: 2;
+}
+
+.dia.sin-reto .numero {
+  fill: var(--suave);
+  font-weight: 400;
+}
+
+.dia.sin-reto.es-hoy .punto {
+  stroke: var(--hoy);
+  stroke-width: 3;
+}
+
+.dia:hover .punto,
+.dia:focus-visible .punto {
+  transform: scale(1.15);
+}
+
+.dia:focus-visible {
+  outline: none;
+}
+
+.dia:focus-visible .punto {
+  stroke: var(--texto);
+  stroke-width: 3;
+}
+
+.pulso {
+  fill: none;
+  stroke: var(--hoy);
+  stroke-width: 3;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pulso 1.8s ease-out infinite;
+}
+
+@keyframes pulso {
+  from {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+  to {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+}
+
+.leyenda {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem 1rem;
+  padding: 0.5rem 1rem 0.75rem;
+  color: var(--suave);
+  font-size: 0.85rem;
+}
+
+.leyenda span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.muestra {
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 50%;
+  background: var(--tinta);
+}
+
+.muestra.hecho {
+  background: var(--hecho);
+}
+
+.muestra.hoy {
+  background: var(--hoy);
+}
+
+.muestra.pendiente {
+  background: var(--pendiente);
+}
+
+.muestra.sin-reto {
+  width: 0.55rem;
+  height: 0.55rem;
+  background: transparent;
+  border: 2px solid var(--camino);
+}
+
+button.salir {
+  color: var(--suave);
+  font-weight: 400;
+  font-size: 0.85rem;
+  padding: 0;
+  text-decoration: underline;
+}
+
+/* ── Ventana de un día ──────────────────────────────────────────────────── */
+
+dialog.dia {
+  width: min(34rem, calc(100% - 1.5rem));
+  max-height: calc(100dvh - 1.5rem);
+  padding: 0;
+  border: 0;
+  border-radius: 1.25rem;
+  background: var(--tarjeta);
+  color: var(--texto);
+  box-shadow: 0 20px 60px rgb(0 0 0 / 0.3);
+}
+
+dialog.dia[open] {
+  animation: aparecer 0.2s ease-out;
+}
+
+dialog.dia::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+@keyframes aparecer {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+}
+
+.dia-contenido {
+  padding: 1rem 1.5rem 1.5rem;
+}
+
+.dia-cabecera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.dia-fecha {
+  margin: 0;
   color: var(--suave);
 }
 
-.fecha::first-letter {
+.dia-fecha::first-letter {
   text-transform: uppercase;
 }
 
-.tarjeta {
-  background: var(--tarjeta);
-  border: 1px solid var(--borde);
-  border-radius: 1rem;
-  padding: 1.5rem;
-  box-shadow: 0 2px 12px rgb(0 0 0 / 0.05);
+button.cerrar {
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--suave);
+  font-size: 1.75rem;
+  font-weight: 400;
+  line-height: 1;
 }
 
-.tarjeta.vacia {
+button.cerrar:hover {
+  background: var(--borde);
+}
+
+.cerrado {
+  padding: 1.5rem 0 0.5rem;
   text-align: center;
   color: var(--suave);
 }
+
+.candado {
+  margin: 0;
+  font-size: 2.5rem;
+}
+
+/* ── Reto ───────────────────────────────────────────────────────────────── */
 
 .etiqueta {
   margin: 0;
@@ -153,10 +405,15 @@ button:disabled {
 }
 
 button:focus-visible,
-input:focus-visible,
-.navegacion a:focus-visible {
+input:focus-visible {
   outline: 3px solid var(--acento);
   outline-offset: 2px;
+}
+
+button.secundario {
+  background: transparent;
+  color: var(--acento);
+  padding: 0.4rem 0;
 }
 
 .formulario {
@@ -196,6 +453,10 @@ input:focus-visible,
   color: var(--error);
 }
 
+.aviso.neutro {
+  color: var(--suave);
+}
+
 .pistas ol {
   margin: 0 0 0.75rem;
   padding-left: 1.25rem;
@@ -204,12 +465,6 @@ input:focus-visible,
 
 .pistas ol:empty {
   display: none;
-}
-
-button.secundario {
-  background: transparent;
-  color: var(--acento);
-  padding: 0.4rem 0;
 }
 
 .exito {
@@ -239,35 +494,16 @@ button.secundario {
   display: block;
   width: 100%;
   height: auto;
-  max-height: 70vh;
+  max-height: 60vh;
   object-fit: contain;
   margin: 0 0 1.25rem;
   border-radius: 0.75rem;
   background: var(--borde);
 }
 
-.aviso.neutro {
-  color: var(--suave);
-}
-
 .nota {
   color: var(--suave);
   font-size: 0.9rem;
-}
-
-.entrada > p:first-child {
-  margin-top: 0;
-}
-
-.pie {
-  margin-top: 2rem;
-  text-align: center;
-}
-
-.pie button.secundario {
-  color: var(--suave);
-  font-weight: 400;
-  font-size: 0.85rem;
 }
 
 .fallo {
@@ -285,8 +521,38 @@ button.secundario {
   }
 }
 
+/* ── Pantalla de contraseña ─────────────────────────────────────────────── */
+
+.centrado {
+  max-width: 28rem;
+  margin: 0 auto;
+  padding: 3rem 1rem;
+}
+
+.centrado h1 {
+  margin-bottom: 1rem;
+  font-size: 1.6rem;
+}
+
+.tarjeta {
+  background: var(--tarjeta);
+  border: 1px solid var(--borde);
+  border-radius: 1rem;
+  padding: 1.5rem;
+}
+
+.tarjeta > p:first-child {
+  margin-top: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .fallo {
+  .pulso,
+  .fallo,
+  dialog.dia[open] {
     animation: none;
+  }
+  .pulso {
+    transform: scale(1.4);
+    opacity: 0.6;
   }
 }

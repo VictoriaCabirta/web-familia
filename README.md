@@ -9,7 +9,10 @@ Un reto nuevo cada día: acertijos, adivinanzas, problemas, preguntas trampa y r
 - Web estática (Vite + TypeScript, sin framework), publicada en GitHub Pages en cada push a `main`.
 - **Todo el contenido va cifrado.** Los retos y las fotos se escriben en `privado/`, que nunca se sube. `npm run cifrar` los cifra con la contraseña de la familia y los deja en `public/datos/`, que es lo único que se publica. En GitHub solo se ven ficheros ilegibles.
 - La primera vez, cada persona escribe la contraseña y su navegador la recuerda.
-- La web muestra el reto del día según la fecha del dispositivo. Se pueden jugar los de días anteriores, pero no los futuros.
+- La pantalla principal es un calendario: cada mes es una pantalla con los días como puntos unidos por un camino en zigzag. Se cambia de mes deslizando el dedo, con las flechas ‹ › o con las flechas del teclado.
+- Colores: azul, hecho; verde, el reto de hoy sin hacer; ámbar, pendiente de días pasados; negro, días futuros; círculo hueco, día sin reto.
+- Al tocar un día se abre su reto. Los días futuros están cerrados hasta su fecha.
+- Los meses que se muestran se configuran en `src/config.ts` (se amplían solos si hay retos fuera de ese rango).
 - Al resolver un reto aparece una felicitación: la del propio reto (`premio`) o una genérica.
 - El progreso y la racha se guardan en el navegador de cada persona. La racha cuenta los retos resueltos **el mismo día**; un día sin reto no la rompe.
 
@@ -82,4 +85,6 @@ npm test
 npm run build
 ```
 
-Para ver otro día: `http://localhost:5173/web-familia/#/2026-12-12` (solo días pasados).
+Para ver el diseño sin contraseña, con datos inventados: `http://localhost:5173/web-familia/?demo` (y `&hoy=2026-12-20` para simular otra fecha). El modo demo solo existe en `npm run dev`; no se publica.
+
+Para abrir un día directamente: `#/2026-12-12` al final de la URL.
