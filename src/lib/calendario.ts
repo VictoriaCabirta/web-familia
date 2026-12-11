@@ -160,14 +160,41 @@ export function repartir(n: number, numFilas: number): number[] {
 }
 
 /**
- * Color del camino. Cada mes empieza en uno de 12 colores repartidos por el círculo cromático
- * (enero rojo, febrero naranja, marzo amarillo…, diciembre rosa) y, a lo largo del mes, pasa poco
- * a poco al color del mes siguiente. t va de 0 (inicio del mes) a 1 (inicio del mes siguiente).
+ * Color con el que empieza el camino de cada mes, en OKLCH: [luminosidad, croma, tono].
+ * El camino pasa poco a poco del color de su mes al del mes siguiente.
+ */
+export const COLORES_MESES: readonly (readonly [number, number, number])[] = [
+  [0.7, 0.17, 25], // Enero: rojo coral
+  [0.75, 0.16, 60], // Febrero: naranja claro
+  [0.8, 0.15, 85], // Marzo: ámbar
+  [0.85, 0.17, 135], // Abril: verde claro
+  [0.5, 0.13, 150], // Mayo: verde oscuro
+  [0.6, 0.1, 190], // Junio: azul verdoso
+  [0.8, 0.12, 205], // Julio: turquesa
+  [0.72, 0.14, 235], // Agosto: azul cielo
+  [0.55, 0.19, 265], // Septiembre: azul
+  [0.7, 0.19, 50], // Octubre: naranja
+  [0.48, 0.08, 55], // Noviembre: marrón
+  [0.72, 0.16, 355], // Diciembre: rosa
+];
+
+/**
+ * Color del camino en un punto del mes: t va de 0 (inicio del mes, su color) a 1 (inicio del mes
+ * siguiente, el color de ese mes). El tono gira por el camino más corto del círculo cromático.
  */
 export function colorCamino(mes: string, t: number): string {
   const [, m] = partes(mes);
-  const tono = (25 + 30 * (m - 1 + t)) % 360;
-  return `oklch(0.72 0.16 ${redondear(tono)})`;
+  const [l1, c1, h1] = COLORES_MESES[m - 1];
+  const [l2, c2, h2] = COLORES_MESES[m % 12];
+  const giro = ((h2 - h1 + 540) % 360) - 180;
+  const l = l1 + (l2 - l1) * t;
+  const c = c1 + (c2 - c1) * t;
+  const h = (h1 + giro * t + 360) % 360;
+  return `oklch(${redondear3(l)} ${redondear3(c)} ${redondear(h)})`;
+}
+
+function redondear3(n: number): number {
+  return Math.round(n * 1000) / 1000;
 }
 
 function redondear(n: number): number {
