@@ -5,6 +5,7 @@ import {
   TEXTO_ESTADO,
   diasDelMes,
   disponer,
+  empiezaArriba,
   estadoDia,
   mesesEntre,
   nombreMes,
@@ -195,14 +196,25 @@ function montarCalendario(): void {
   }
 
   function mapaDelMes(mes: string, ancho: number, alto: number, registro: Registro): SVGElement {
-    const margen = 12;
-    const w = Math.max(100, Math.min(ancho - 2 * margen, 1100));
-    const a = Math.max(100, alto - 2 * margen);
+    // El dibujo ocupa todo el alto y como mucho 1100 px de ancho, centrado.
+    const w = Math.max(100, Math.min(ancho - 24, 1100));
+    const a = Math.max(100, alto);
+    const ox = (ancho - w) / 2;
     const dias = diasDelMes(mes);
-    const { puntos, radio, camino } = disponer(w, a, dias.length);
+    const { puntos, radio, camino } = disponer(w, a, dias.length, empiezaArriba(mes));
 
-    const mapa = s('svg', { class: 'mapa', viewBox: `0 0 ${w} ${a}`, width: w, height: a });
-    mapa.append(s('path', { class: 'camino', d: camino, 'stroke-width': Math.max(3, radio * 0.22) }));
+    // El camino entra por el borde izquierdo desde el mes anterior y sale por el derecho hacia el
+    // siguiente, a la misma altura, para que al deslizar se vea una sola línea continua.
+    const primero = puntos[0];
+    const ultimo = puntos.at(-1)!;
+    const i = meses.indexOf(mes);
+    const d =
+      (i > 0 ? `M${-ox} ${primero.y} L${primero.x} ${primero.y} ` : '') +
+      camino +
+      (i < meses.length - 1 ? ` L${w + ox} ${ultimo.y}` : '');
+
+    const mapa = s('svg', { class: 'mapa', viewBox: `${-ox} 0 ${ancho} ${a}`, width: ancho, height: a });
+    mapa.append(s('path', { class: 'camino', d, 'stroke-width': Math.max(3, radio * 0.22) }));
 
     dias.forEach((fecha, i) => {
       const { x, y } = puntos[i];

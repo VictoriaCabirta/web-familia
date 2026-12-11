@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diasDelMes, disponer, estadoDia, mesesEntre, nombreMes, sumarMeses } from './calendario.ts';
+import { diasDelMes, disponer, empiezaArriba, estadoDia, mesesEntre, nombreMes, sumarMeses } from './calendario.ts';
 
 describe('meses', () => {
   it('cuenta los días de cada mes', () => {
@@ -31,28 +31,64 @@ describe('estadoDia', () => {
   });
 });
 
+describe('empiezaArriba', () => {
+  it('alterna cada mes empezando arriba en diciembre de 2026', () => {
+    expect(empiezaArriba('2026-12')).toBe(true);
+    expect(empiezaArriba('2027-01')).toBe(false);
+    expect(empiezaArriba('2027-02')).toBe(true);
+    expect(empiezaArriba('2026-11')).toBe(false);
+  });
+});
+
 describe('disponer', () => {
-  it.each([
-    [390, 640, 31],
-    [1280, 620, 31],
-    [700, 700, 28],
-  ])('en %ix%i coloca %i puntos dentro del área y en zigzag', (ancho, alto, n) => {
-    const { puntos, radio, columnas, camino } = disponer(ancho, alto, n);
-    expect(puntos).toHaveLength(n);
-    for (const { x, y } of puntos) {
-      expect(x - radio).toBeGreaterThanOrEqual(0);
-      expect(x + radio).toBeLessThanOrEqual(ancho);
-      expect(y - radio).toBeGreaterThanOrEqual(0);
-      expect(y + radio).toBeLessThanOrEqual(alto);
+  const tamanos: [number, number][] = [
+    [366, 640],
+    [390, 500],
+    [1100, 620],
+    [700, 700],
+    [1100, 300],
+  ];
+  const casos = tamanos.flatMap(([w, a]) => [28, 30, 31].map((n) => [w, a, n] as const));
+
+  it.each(casos)('en %ix%i con %i días', (ancho, alto, n) => {
+    for (const arriba of [true, false]) {
+      const { puntos, radio, filas } = disponer(ancho, alto, n, arriba);
+      expect(puntos).toHaveLength(n);
+      expect(filas.reduce((a, b) => a + b)).toBe(n);
+
+      // Filas impares y repartidas a partes iguales: ninguna con días sueltos.
+      expect(filas.length % 2).toBe(1);
+      expect(Math.max(...filas) - Math.min(...filas)).toBeLessThanOrEqual(1);
+
+      // Todo dentro del área.
+      for (const { x, y } of puntos) {
+        expect(x - radio).toBeGreaterThanOrEqual(0);
+        expect(x + radio).toBeLessThanOrEqual(ancho);
+        expect(y - radio).toBeGreaterThanOrEqual(0);
+        expect(y + radio).toBeLessThanOrEqual(alto);
+      }
+
+      // Primer día lo más a la izquierda, último lo más a la derecha.
+      const xs = puntos.map((p) => p.x);
+      expect(puntos[0].x).toBe(Math.min(...xs));
+      expect(puntos.at(-1)!.x).toBe(Math.max(...xs));
+
+      // Empieza arriba o abajo, y el último día queda en el borde contrario.
+      const ys = puntos.map((p) => p.y);
+      expect(puntos[0].y).toBe(arriba ? Math.min(...ys) : Math.max(...ys));
+      expect(puntos.at(-1)!.y).toBe(arriba ? Math.max(...ys) : Math.min(...ys));
     }
-    // La segunda fila empieza en la columna donde acabó la primera.
-    expect(puntos[columnas].x).toBe(puntos[columnas - 1].x);
-    expect(puntos[columnas].y).toBeGreaterThan(puntos[columnas - 1].y);
-    expect(camino.startsWith(`M${puntos[0].x} ${puntos[0].y}`)).toBe(true);
-    expect(camino.match(/A/g)?.length).toBe(Math.ceil(n / columnas) - 1);
   });
 
-  it('usa más columnas en pantallas anchas que en móviles', () => {
-    expect(disponer(1280, 620, 31).columnas).toBeGreaterThan(disponer(390, 640, 31).columnas);
+  it('el último día de un mes queda a la altura del primero del siguiente', () => {
+    const diciembre = disponer(390, 640, 31, true);
+    const enero = disponer(390, 640, 31, false);
+    const febrero = disponer(390, 640, 28, true);
+    expect(diciembre.puntos.at(-1)!.y).toBe(enero.puntos[0].y);
+    expect(enero.puntos.at(-1)!.y).toBe(febrero.puntos[0].y);
+  });
+
+  it('usa más días por fila en pantallas anchas que en móviles', () => {
+    expect(disponer(1100, 620, 31).filas[0]).toBeGreaterThan(disponer(366, 640, 31).filas[0]);
   });
 });

@@ -51,6 +51,21 @@ export function estadoDia(fecha: string, hoy: string, hayReto: boolean, resuelto
   return fecha < hoy ? 'pendiente' : 'futuro';
 }
 
+/**
+ * Los meses alternan: diciembre de 2026 empieza arriba, enero abajo, febrero arriba…
+ * Así el último día de un mes queda a la altura del primero del siguiente y el camino sigue recto.
+ */
+export function empiezaArriba(mes: string): boolean {
+  const [a, m] = partes(mes);
+  const distancia = a * 12 + m - (2026 * 12 + 12);
+  return distancia % 2 === 0;
+}
+
+/** Distancia del centro de la primera y la última fila al borde. Igual en todos los meses. */
+export function margenVertical(alto: number): number {
+  return Math.round(Math.max(26, Math.min(56, alto * 0.07)));
+}
+
 export interface Punto {
   x: number;
   y: number;
@@ -62,41 +77,55 @@ export interface Disposicion {
   radio: number;
   /** Atributo «d» del camino SVG que une los puntos. */
   camino: string;
-  columnas: number;
+  /** Días de cada fila, en el orden del camino. */
+  filas: number[];
 }
 
 /**
  * Coloca n puntos en un rectángulo de ancho × alto, en filas que se recorren en zigzag
- * (izquierda a derecha, luego derecha a izquierda…) unidas por curvas en los extremos.
- * Elige el número de columnas que deja los puntos más grandes.
+ * unidas por curvas en los extremos:
+ * - Número impar de filas: el primer día queda a la izquierda y el último a la derecha.
+ * - Los días se reparten a partes iguales (las filas se diferencian como mucho en uno), así que la
+ *   última fila nunca se queda con unos pocos días sueltos. Cada fila ocupa todo el ancho.
+ * - Se elige el número de filas que deja los puntos más grandes.
  */
-export function disponer(ancho: number, alto: number, n: number): Disposicion {
-  let mejor: { columnas: number; sx: number; sy: number; mx: number } | null = null;
+export function disponer(ancho: number, alto: number, n: number, arriba = true): Disposicion {
+  const my = margenVertical(alto);
+  let mejor: { filas: number; sy: number; mx: number } | null = null;
   let mejorTamano = -Infinity;
 
-  for (let columnas = 3; columnas <= 10; columnas++) {
-    const filas = Math.ceil(n / columnas);
-    const sy = alto / filas;
-    // La curva que une dos filas tiene radio sy/2 y sobresale ese tanto del último punto.
+  for (let filas = 3; Math.floor(n / filas) >= 2; filas += 2) {
+    const largas = Math.ceil(n / filas);
+    const cortas = Math.floor(n / filas);
+    const sy = (alto - 2 * my) / (filas - 1);
+    // La curva que une dos filas tiene radio sy/2 y sobresale ese tanto del extremo de la fila.
     const mx = sy / 2 + 4;
-    const sx = (ancho - 2 * mx) / (columnas - 1);
-    if (sx <= 0) continue;
-    // Puntos grandes, pero sin filas mucho más separadas que las columnas (curvas enormes).
-    const tamano = Math.min(sx, sy) - Math.max(0, sy / sx - 1.6) * 20;
+    const util = ancho - 2 * mx;
+    if (util <= 0) continue;
+    const sx = util / (largas - 1);
+    const sxCortas = cortas > 1 ? util / (cortas - 1) : util;
+    // Puntos grandes, sin filas mucho más separadas que las columnas (curvas enormes)
+    // y sin mucha diferencia de separación entre filas largas y cortas.
+    const tamano = Math.min(sx, sy) - Math.max(0, sy / sx - 1.6) * 20 - (sxCortas / sx - 1) * 25;
     if (tamano > mejorTamano) {
       mejorTamano = tamano;
-      mejor = { columnas, sx, sy, mx };
+      mejor = { filas, sy, mx };
     }
   }
 
-  const { columnas, sx, sy, mx } = mejor ?? { columnas: 3, sx: ancho / 3, sy: alto / Math.ceil(n / 3), mx: 0 };
+  const { filas: numFilas, sy, mx } = mejor ?? { filas: 3, sy: (alto - 2 * my) / 2, mx: 4 };
+  const base = Math.floor(n / numFilas);
+  const filas = Array.from({ length: numFilas }, (_, i) => base + (i < n % numFilas ? 1 : 0));
+
   const puntos: Punto[] = [];
-  for (let i = 0; i < n; i++) {
-    const fila = Math.floor(i / columnas);
-    const posicion = i % columnas;
-    const columna = fila % 2 === 0 ? posicion : columnas - 1 - posicion;
-    puntos.push({ x: redondear(mx + columna * sx), y: redondear((fila + 0.5) * sy) });
-  }
+  filas.forEach((cuantos, fila) => {
+    const y = arriba ? my + fila * sy : alto - my - fila * sy;
+    const paso = cuantos > 1 ? (ancho - 2 * mx) / (cuantos - 1) : 0;
+    for (let k = 0; k < cuantos; k++) {
+      const columna = fila % 2 === 0 ? k : cuantos - 1 - k;
+      puntos.push({ x: redondear(mx + columna * paso), y: redondear(y) });
+    }
+  });
 
   let camino = '';
   puntos.forEach((p, i) => {
@@ -109,13 +138,16 @@ export function disponer(ancho: number, alto: number, n: number): Disposicion {
       camino += ` L${p.x} ${p.y}`;
     } else {
       // Media vuelta hacia fuera: por la derecha en el borde derecho, por la izquierda en el izquierdo.
-      const r = redondear((p.y - previo.y) / 2);
-      camino += ` A${r} ${r} 0 0 ${p.x > ancho / 2 ? 1 : 0} ${p.x} ${p.y}`;
+      const r = redondear(Math.abs(p.y - previo.y) / 2);
+      const derecha = p.x > ancho / 2;
+      const baja = p.y > previo.y;
+      camino += ` A${r} ${r} 0 0 ${derecha === baja ? 1 : 0} ${p.x} ${p.y}`;
     }
   });
 
-  const radio = redondear(Math.max(9, Math.min(30, Math.min(sx, sy) * 0.3)));
-  return { puntos, radio, camino, columnas };
+  const pasoMinimo = (ancho - 2 * mx) / (Math.max(...filas) - 1);
+  const radio = redondear(Math.max(9, Math.min(30, my - 4, Math.min(pasoMinimo, sy) * 0.3)));
+  return { puntos, radio, camino, filas };
 }
 
 function redondear(n: number): number {
