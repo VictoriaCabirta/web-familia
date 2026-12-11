@@ -25,7 +25,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run validar
+      - name: Comprobar que hay retos cifrados
+        run: test -f public/datos/clave.json && test -f public/datos/retos.bin
       - run: npm test
       - run: npm run build
       - if: github.ref == 'refs/heads/main'

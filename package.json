@@ -8,11 +8,12 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "validar": "node scripts/validar.ts",
-    "huella": "node scripts/huella.ts"
+    "comprobar": "node scripts/cifrar.ts --comprobar",
+    "cifrar": "node --env-file-if-exists=.env scripts/cifrar.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "sharp": "^0.35.6",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"

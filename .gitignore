@@ -7,3 +7,6 @@ build/
 Thumbs.db
 .vscode/*
 !.vscode/extensions.json
+
+# Retos y fotos sin cifrar: nunca se suben
+privado/

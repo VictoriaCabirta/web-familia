@@ -1,65 +1,85 @@
 # Web para la familia
 
-Un reto nuevo cada día: acertijos, adivinanzas, problemas y preguntas trampa.
+Un reto nuevo cada día: acertijos, adivinanzas, problemas, preguntas trampa y retos con fotos de la familia.
 
-**Web:** https://victoriacabirta.github.io/web-familia/
+**Web:** https://victoriacabirta.github.io/web-familia/ (pide la contraseña de la familia).
 
 ## Cómo funciona
 
-- Es una web estática (Vite + TypeScript, sin framework), publicada en GitHub Pages en cada push a `main`.
-- Cada reto es un fichero `retos/AAAA-MM-DD.json`. La web muestra el del día según la fecha del dispositivo; no hace falta volver a publicar cada día.
-- Se pueden jugar los retos de días anteriores, pero no los futuros.
-- El progreso y la racha se guardan en el navegador de cada persona (`localStorage`). No hay cuentas ni servidor.
-- La racha cuenta los retos resueltos **el mismo día**. Un día sin reto no la rompe.
+- Web estática (Vite + TypeScript, sin framework), publicada en GitHub Pages en cada push a `main`.
+- **Todo el contenido va cifrado.** Los retos y las fotos se escriben en `privado/`, que nunca se sube. `npm run cifrar` los cifra con la contraseña de la familia y los deja en `public/datos/`, que es lo único que se publica. En GitHub solo se ven ficheros ilegibles.
+- La primera vez, cada persona escribe la contraseña y su navegador la recuerda.
+- La web muestra el reto del día según la fecha del dispositivo. Se pueden jugar los de días anteriores, pero no los futuros.
+- Al resolver un reto aparece una felicitación: la del propio reto (`premio`) o una genérica.
+- El progreso y la racha se guardan en el navegador de cada persona. La racha cuenta los retos resueltos **el mismo día**; un día sin reto no la rompe.
+
+## Preparación (una vez por ordenador)
+
+1. `npm install` (requiere Node 24).
+2. Crea un fichero `.env` en la raíz con la contraseña de la familia. Tiene que ser larga (3 o 4 palabras), porque los ficheros cifrados son públicos:
+
+   ```
+   CLAVE_FAMILIA=elige tres o cuatro palabras
+   ```
+
+   `.env` está en `.gitignore`: nunca se sube.
+
+3. Copia la carpeta `privado/` desde tu copia de seguridad (ver más abajo).
 
 ## Añadir un reto
 
-1. Genera las huellas de las respuestas válidas (la fecha tiene que ser la del reto):
-
-   ```sh
-   npm run huella -- 2026-12-18 texto "peine" "un peine"
-   ```
-
-   Las respuestas se comparan sin mayúsculas, tildes, signos ni artículo inicial, así que «¡El Peine!» y «peine» valen igual. En el tipo `numero` se compara el primer número escrito («2 kg» = «2»).
-
-2. Crea `retos/2026-12-18.json`:
+1. Crea `privado/retos/AAAA-MM-DD.json`:
 
    ```json
    {
      "tipo": "texto",
-     "titulo": "Adivinanza",
-     "enunciado": "Texto del reto.\nLos saltos de línea se respetan.",
-     "pistas": ["Primera pista", "Segunda pista"],
-     "respuestas": ["…huella que imprimió npm run huella…"]
+     "titulo": "¿Quién es?",
+     "enunciado": "Este bebé hoy es el más alto de la familia.\nLos saltos de línea se respetan.",
+     "foto": "fotos/bebe-misterioso.jpg",
+     "pistas": ["Le encanta el fútbol", "Vive en Valencia"],
+     "respuestas": ["Javier", "Javi", "el tío Javi"],
+     "premio": {
+       "mensaje": "¡Sí! Javi en 1990, en la playa de Cullera.",
+       "foto": "fotos/javi-ahora.jpg"
+     }
    }
    ```
 
-   | Tipo | Cómo se responde |
-   |---|---|
-   | `texto` | Campo de texto libre |
-   | `numero` | Campo numérico |
-   | `opciones` | Botones; añade `"opciones": [...]` y genera la huella de la opción correcta |
+   | Campo | Obligatorio | Qué es |
+   |---|---|---|
+   | `tipo` | sí | `texto` (respuesta libre), `numero` u `opciones` (botones) |
+   | `titulo`, `enunciado` | sí | Lo que se ve arriba |
+   | `respuestas` | sí | Todas las respuestas válidas. Se comparan sin mayúsculas, tildes, signos ni artículo inicial; en `numero`, se compara el primer número («2 kg» = «2») |
+   | `opciones` | solo en `opciones` | Lista de botones; exactamente una tiene que estar en `respuestas` |
+   | `foto` | no | Foto que acompaña al enunciado, ruta dentro de `privado/` |
+   | `pistas` | no | Se piden de una en una |
+   | `premio` | no | `mensaje` y/o `foto` que aparecen al acertar |
 
-   `pistas` es opcional.
+2. Pon las fotos en `privado/fotos/`. Valen JPG, PNG o WebP; las HEIC del iPhone no (descárgalas de Google Fotos como JPG). El script las gira, las reduce a 1600 px y les quita los metadatos, incluida la ubicación GPS.
 
-3. Comprueba y sube:
+3. Cifra y publica:
 
    ```sh
-   npm run validar
-   git add retos && git commit -m "Reto del 18-dic" && git push
+   npm run cifrar
+   git add public/datos && git commit -m "Retos de la semana" && git push
    ```
 
-Las soluciones van como huella SHA-256 para que no se lean a simple vista, pero el repo es público: quien tenga interés puede leer los enunciados de días futuros.
+   `npm run comprobar` revisa los retos sin cifrar nada (no necesita la contraseña).
+
+## Copia de seguridad de `privado/`
+
+`privado/` solo está en tu ordenador. Guárdala también en Google Drive o similar: si se pierde, la web sigue funcionando, pero no podrás editar los retos ya publicados.
+
+## Cambiar la contraseña
+
+Cambia `CLAVE_FAMILIA` en `.env` y ejecuta `npm run cifrar -- --nueva-clave`. Se vuelve a cifrar todo y, al publicarlo, todos tendrán que escribir la contraseña nueva.
 
 ## Desarrollo
 
-Requiere Node 24.
-
 ```sh
-npm install
-npm run dev       # http://localhost:5173/web-familia/
+npm run dev       # http://localhost:5173/web-familia/  (necesita haber ejecutado npm run cifrar)
 npm test
 npm run build
 ```
 
-Para probar otro día en local: `http://localhost:5173/web-familia/#/2026-12-12` (solo días pasados).
+Para ver otro día: `http://localhost:5173/web-familia/#/2026-12-12` (solo días pasados).

@@ -24,24 +24,7 @@ export function normalizar(tipo: TipoReto, valor: string): string {
   return tipo === 'numero' ? normalizarNumero(valor) : normalizarTexto(valor);
 }
 
-/**
- * Huella SHA-256 de una respuesta. Lleva la fecha del reto delante para que la misma
- * respuesta tenga una huella distinta cada día. Devuelve null si la respuesta queda vacía.
- */
-export async function huella(fecha: string, tipo: TipoReto, valor: string): Promise<string | null> {
-  const normalizada = normalizar(tipo, valor);
-  if (!normalizada) return null;
-  const datos = new TextEncoder().encode(`${fecha}|${normalizada}`);
-  const resumen = await crypto.subtle.digest('SHA-256', datos);
-  return Array.from(new Uint8Array(resumen), (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-export async function esCorrecta(
-  fecha: string,
-  tipo: TipoReto,
-  respuestas: readonly string[],
-  valor: string,
-): Promise<boolean> {
-  const h = await huella(fecha, tipo, valor);
-  return h !== null && respuestas.includes(h);
+export function esCorrecta(tipo: TipoReto, respuestas: readonly string[], valor: string): boolean {
+  const dada = normalizar(tipo, valor);
+  return dada !== '' && respuestas.some((r) => normalizar(tipo, r) === dada);
 }
