@@ -9,10 +9,14 @@
     "preview": "vite preview",
     "test": "vitest run",
     "comprobar": "node scripts/cifrar.ts --comprobar",
-    "cifrar": "node --env-file-if-exists=.env scripts/cifrar.ts"
+    "cifrar": "node --env-file-if-exists=.env scripts/cifrar.ts",
+    "ordenar-fotos": "node scripts/ordenar-fotos.ts",
+    "analizar-fotos": "node scripts/analizar-fotos.ts"
   },
   "devDependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "@types/node": "^26.6.12",
+    "exifr": "^7.1.3",
     "sharp": "^0.35.6",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
