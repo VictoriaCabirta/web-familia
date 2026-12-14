@@ -77,6 +77,21 @@ Un reto nuevo cada día: acertijos, adivinanzas, problemas, preguntas trampa y r
 
 Cambia `CLAVE_FAMILIA` en `.env` y ejecuta `npm run cifrar -- --nueva-clave`. Se vuelve a cifrar todo y, al publicarlo, todos tendrán que escribir la contraseña nueva.
 
+## Calendario de fotos (en desarrollo)
+
+Ordena por fecha las fotos y vídeos de la familia (hasta 15 años atrás) y los agrupa por contenido. Todo ocurre en tu ordenador y el resultado se queda en `privado/`: de momento no se publica nada.
+
+1. Pon las fotos y vídeos en `privado/google-fotos/`. Puede ser una exportación de [Google Takeout](https://takeout.google.com) (solo Google Fotos) tal cual, con sus subcarpetas y sus `.json`.
+2. `npm run ordenar-fotos` → `privado/calendario-fotos.json`: fotos agrupadas por día. La fecha sale del EXIF de la foto o de la cabecera del vídeo; si no la tienen, del `.json` de Takeout, y si tampoco, del nombre del fichero (`IMG_20190512_…`, `WhatsApp Image 2026-10-14 at …`). Opciones: `-- --años 10 --zona Europe/Madrid`.
+3. `npm run analizar-fotos` → `privado/grupos-fotos.json`, con:
+   - **categorías** (paisaje, playa, perro, gato, grupo de gente, retrato, comida, celebración...), definidas en `src/lib/categorias-fotos.ts`;
+   - **referencias**: para encontrar algo concreto, como el perro de la familia, crea `privado/referencias/toby/` con 5-10 fotos variadas de Toby (solo él, de distintos ángulos);
+   - **parecidas**: grupos automáticos de fotos casi iguales (ráfagas, mismo sitio).
+
+`analizar-fotos` usa el modelo CLIP en local: la primera vez descarga unos cientos de MB y analizar miles de fotos tarda (se guarda en `privado/cache-fotos/` y se continúa donde se quedó). Para analizar también los vídeos hace falta `ffmpeg` (`choco install ffmpeg`); sin él, los vídeos solo se ordenan por fecha. Las HEIC del iPhone pueden quedar sin analizar: aparecen en `sinAnalizar`.
+
+Si las referencias se quedan cortas o se pasan, ajusta `-- --umbral-referencia 0.85` (más bajo, más resultados y más errores). Hay también `--umbral-categoria` y `--umbral-grupo`.
+
 ## Desarrollo
 
 ```sh
