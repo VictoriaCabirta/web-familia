@@ -15,6 +15,8 @@ export interface FechaFoto {
   /** Hora HH:MM:SS si se conoce, para ordenar las fotos de un mismo día. */
   hora: string | null;
   origen: OrigenFecha;
+  /** Milésimas de segundo (EXIF SubSecTimeOriginal), para separar disparos de una ráfaga. */
+  milis?: number;
 }
 
 export interface FotoFechada extends FechaFoto {
@@ -33,14 +35,20 @@ function componer(a: number, m: number, d: number): string {
   return `${a}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
-/** «2019:05:12 14:03:22» (formato EXIF) → día y hora locales, tal como los marcó la cámara. */
-export function fechaDeExif(valor: unknown): FechaFoto | null {
+/**
+ * «2019:05:12 14:03:22» (formato EXIF) → día y hora locales, tal como los marcó la cámara.
+ * `subsegundos` es la fracción de segundo de SubSecTimeOriginal («123» = 0,123 s).
+ */
+export function fechaDeExif(valor: unknown, subsegundos?: unknown): FechaFoto | null {
   if (typeof valor !== 'string') return null;
   const r = /^(\d{4})[:-](\d{2})[:-](\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(valor.trim());
   if (!r) return null;
   const [a, m, d] = [Number(r[1]), Number(r[2]), Number(r[3])];
   if (!fechaValida(a, m, d)) return null; // p. ej. «0000:00:00 00:00:00» en cámaras sin hora
-  return { dia: componer(a, m, d), hora: `${r[4]}:${r[5]}:${r[6]}`, origen: 'exif' };
+  const f: FechaFoto = { dia: componer(a, m, d), hora: `${r[4]}:${r[5]}:${r[6]}`, origen: 'exif' };
+  const sub = String(subsegundos ?? '').trim();
+  if (/^\d+$/.test(sub)) f.milis = Math.round(Number(`0.${sub}`) * 1000);
+  return f;
 }
 
 /** JSON de Google Takeout → día y hora en la zona horaria indicada. */
@@ -86,6 +94,14 @@ export function fechaDeNombre(nombre: string): FechaFoto | null {
   let hora: string | null = null;
   if (r[4] && Number(r[4]) < 24 && Number(r[5]) < 60 && Number(r[6]) < 60) hora = `${r[4]}:${r[5]}:${r[6]}`;
   return { dia: componer(a, m, d), hora, origen: 'nombre' };
+}
+
+/** Instante de la foto (hora local tratada como UTC, solo para comparar), o null sin hora. */
+export function instanteLocal(f: FechaFoto): number | null {
+  if (!f.hora) return null;
+  const [a, m, d] = f.dia.split('-').map(Number);
+  const [h, mi, s] = f.hora.split(':').map(Number);
+  return Date.UTC(a, m - 1, d, h, mi, s) + (f.milis ?? 0);
 }
 
 /** Primera fecha disponible, en el orden de fiabilidad: EXIF o vídeo, Takeout, nombre. */

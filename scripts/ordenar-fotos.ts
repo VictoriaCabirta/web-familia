@@ -1,13 +1,18 @@
 // Lee las fotos y vídeos de privado/google-fotos/ (por ejemplo, una exportación de Google Takeout),
 // averigua la fecha de cada una y las ordena en un calendario de hasta 15 años atrás.
+// Detecta también las fotos repetidas (que salen una sola vez en el calendario) y las
+// separa de las ráfagas y de las que solo se parecen (ver src/lib/repetidas.ts).
 // El resultado se guarda en privado/calendario-fotos.json: no se publica nada.
 //
 //   npm run ordenar-fotos
-//   npm run ordenar-fotos -- --años 10 --zona Europe/Madrid
-import { open, readdir, readFile, writeFile } from 'node:fs/promises';
+//   npm run ordenar-fotos -- --años 10 --zona Europe/Madrid --rafaga 10
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { mkdir, open, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import exifr from 'exifr';
+import sharp from 'sharp';
 import { hoyLocal } from '../src/lib/fecha.ts';
 import {
   agruparPorDia,
@@ -17,9 +22,19 @@ import {
   fechaDeInstante,
   fechaDeNombre,
   fechaDeTakeout,
+  instanteLocal,
   type FechaFoto,
   type FotoFechada,
 } from '../src/lib/fotos-fecha.ts';
+import {
+  agruparParecidasPorHuella,
+  agruparRafagas,
+  agruparRepetidas,
+  dhashDeGrises,
+  diferenciaMiniaturas,
+  paresCandidatos,
+  type Huella,
+} from '../src/lib/repetidas.ts';
 import { instanteDeVideo } from '../src/lib/video-fecha.ts';
 
 const EXTENSIONES = /\.(jpe?g|png|webp|heic|heif|mp4|mov|m4v|3gp)$/i;
@@ -32,9 +47,11 @@ function opcion(nombre: string, porDefecto: string): string {
 
 const años = Number(opcion('años', '15'));
 const zona = opcion('zona', 'Europe/Madrid');
+const segundosRafaga = Number(opcion('rafaga', '10'));
 const raiz = fileURLToPath(new URL('../', import.meta.url));
 const origen = join(raiz, 'privado', 'google-fotos');
 const destino = join(raiz, 'privado', 'calendario-fotos.json');
+const ficheroCache = join(raiz, 'privado', 'cache-fotos', 'huellas.json');
 
 async function listar(carpeta: string): Promise<string[]> {
   const entradas = await readdir(carpeta, { withFileTypes: true, recursive: true }).catch(() => null);
@@ -47,8 +64,11 @@ async function listar(carpeta: string): Promise<string[]> {
 
 async function leerExif(ruta: string): Promise<FechaFoto | null> {
   try {
-    const t = await exifr.parse(ruta, { pick: ['DateTimeOriginal', 'CreateDate'], reviveValues: false });
-    return fechaDeExif(t?.DateTimeOriginal) ?? fechaDeExif(t?.CreateDate);
+    const t = await exifr.parse(ruta, {
+      pick: ['DateTimeOriginal', 'CreateDate', 'SubSecTimeOriginal'],
+      reviveValues: false,
+    });
+    return fechaDeExif(t?.DateTimeOriginal, t?.SubSecTimeOriginal) ?? fechaDeExif(t?.CreateDate);
   } catch {
     return null; // imagen sin EXIF o formato que exifr no entiende
   }
@@ -90,18 +110,172 @@ for (const f of ficheros) {
   jsonsPorCarpeta.set(dirname(f), lista);
 }
 
-const fechadas: FotoFechada[] = [];
-const sinFecha: string[] = [];
+// ── Huellas (en caché: decodificar miles de fotos tarda) ─────────────────────
+
+interface EnCache {
+  tamaño: number;
+  fecha: number;
+  dhash: string | null;
+  pixeles: number;
+  sha?: string;
+}
+const cache: Record<string, EnCache> = await readFile(ficheroCache, 'utf8')
+  .then((t) => JSON.parse(t))
+  .catch(() => ({}));
+
+async function huellaVisual(ruta: string): Promise<{ dhash: string | null; pixeles: number }> {
+  try {
+    const imagen = sharp(ruta).rotate();
+    const { width = 0, height = 0 } = await imagen.metadata();
+    const gris = await imagen.greyscale().resize(9, 8, { fit: 'fill' }).raw().toBuffer();
+    return { dhash: dhashDeGrises(gris), pixeles: width * height };
+  } catch {
+    return { dhash: null, pixeles: 0 }; // p. ej. HEIC, que sharp no siempre abre
+  }
+}
+
+function sha256(ruta: string): Promise<string> {
+  return new Promise((resolver, fallar) => {
+    const h = createHash('sha256');
+    createReadStream(ruta)
+      .on('data', (d) => h.update(d))
+      .on('end', () => resolver(h.digest('hex')))
+      .on('error', fallar);
+  });
+}
+
+// ── 1. Fecha y huella de cada fichero ────────────────────────────────────────
+
+interface Fichero {
+  ruta: string; // relativa a privado/google-fotos/
+  video: boolean;
+  fecha: FechaFoto | null;
+  cache: EnCache;
+}
+
 const imagenes = ficheros.filter((f) => EXTENSIONES.test(f));
-for (const ruta of imagenes) {
+const lista: Fichero[] = [];
+for (const [n, ruta] of imagenes.entries()) {
+  const video = VIDEOS.test(ruta);
   const fecha = elegirFecha(
-    VIDEOS.test(ruta) ? await leerFechaVideo(ruta) : await leerExif(ruta),
+    video ? await leerFechaVideo(ruta) : await leerExif(ruta),
     await leerTakeout(ruta, jsonsPorCarpeta.get(dirname(ruta)) ?? []),
     fechaDeNombre(basename(ruta)),
   );
   const rel = relative(origen, ruta).replaceAll('\\', '/');
-  if (fecha) fechadas.push({ ruta: rel, video: VIDEOS.test(ruta), ...fecha });
-  else sinFecha.push(rel);
+  const s = await stat(ruta);
+  let c = cache[rel];
+  if (!c || c.tamaño !== s.size || c.fecha !== s.mtimeMs) {
+    const visual = video ? { dhash: null, pixeles: 0 } : await huellaVisual(ruta);
+    c = cache[rel] = { tamaño: s.size, fecha: s.mtimeMs, ...visual };
+  }
+  lista.push({ ruta: rel, video, fecha, cache: c });
+  if ((n + 1) % 500 === 0) console.log(`  ${n + 1}/${imagenes.length}...`);
+}
+
+// El SHA-256 solo hace falta entre ficheros del mismo tamaño (si no, no pueden ser idénticos).
+const porTamaño = new Map<number, Fichero[]>();
+for (const f of lista) porTamaño.set(f.cache.tamaño, [...(porTamaño.get(f.cache.tamaño) ?? []), f]);
+for (const grupo of porTamaño.values()) {
+  if (grupo.length < 2) continue;
+  for (const f of grupo) f.cache.sha ??= await sha256(join(origen, f.ruta));
+}
+
+await mkdir(dirname(ficheroCache), { recursive: true });
+await writeFile(ficheroCache, JSON.stringify(cache));
+
+// ── 2. Repetidas: se queda una por grupo ─────────────────────────────────────
+
+const huellas: Huella[] = lista.map((f) => ({
+  sha: f.cache.sha ?? null,
+  dhash: f.cache.dhash,
+  instanteCamara: f.fecha?.origen === 'exif' ? instanteLocal(f.fecha) : null,
+}));
+const PRIORIDAD_ORIGEN = { exif: 0, video: 0, takeout: 1, nombre: 2 } as const;
+const prioridad = (f: Fichero) => (f.fecha ? PRIORIDAD_ORIGEN[f.fecha.origen] : 3);
+
+/** La copia que se queda: más resolución, mejor fecha, la editada, la de ruta más corta. */
+function mejorCopia(a: Fichero, b: Fichero): number {
+  return (
+    b.cache.pixeles - a.cache.pixeles ||
+    prioridad(a) - prioridad(b) ||
+    Number(/-(edited|editado)/i.test(b.ruta)) - Number(/-(edited|editado)/i.test(a.ruta)) ||
+    a.ruta.length - b.ruta.length ||
+    a.ruta.localeCompare(b.ruta)
+  );
+}
+
+// Los pares candidatos (pocos) se confirman con miniaturas en color de 64×64, que sí ven
+// un dibujo o un texto añadido que el dHash de 9×8 no distingue.
+async function miniatura(ruta: string): Promise<Uint8Array | null> {
+  try {
+    return await sharp(ruta).rotate().resize(64, 64, { fit: 'fill' }).removeAlpha().raw().toBuffer();
+  } catch {
+    return null;
+  }
+}
+const miniaturas = new Map<number, Uint8Array | null>();
+for (const par of paresCandidatos(huellas)) {
+  for (const i of par) if (!miniaturas.has(i)) miniaturas.set(i, await miniatura(join(origen, lista[i].ruta)));
+}
+const mismaImagen = (i: number, j: number) => {
+  const [a, b] = [miniaturas.get(i), miniaturas.get(j)];
+  // Calibrado: copia de WhatsApp reducida y recomprimida 0,05 %; la misma imagen con
+  // unas líneas de colores encima, 4,5 %.
+  return !a || !b || diferenciaMiniaturas(a, b) <= 0.01;
+};
+
+const repetidas: { principal: string; copias: string[]; motivo: string }[] = [];
+const copiasDe = new Map<Fichero, string[]>();
+const esCopia = new Set<Fichero>();
+for (const g of agruparRepetidas(huellas, { confirmar: mismaImagen })) {
+  const miembros = g.indices.map((i) => lista[i]).sort(mejorCopia);
+  const [principal, ...copias] = miembros;
+  // La fecha más fiable del grupo (la copia de WhatsApp no tiene EXIF; el original, sí).
+  principal.fecha = elegirFecha(...miembros.map((m) => m.fecha));
+  copias.forEach((c) => esCopia.add(c));
+  copiasDe.set(principal, copias.map((c) => c.ruta));
+  repetidas.push({ principal: principal.ruta, copias: copias.map((c) => c.ruta), motivo: g.motivo });
+}
+const unicas = lista.filter((f) => !esCopia.has(f));
+
+// ── 3. Ráfagas y parecidas (entre las que no son copias) ────────────────────
+
+const rafagaDe = new Map<Fichero, number>();
+const rafagas = agruparRafagas(
+  unicas.map((f) => (f.fecha ? instanteLocal(f.fecha) : null)),
+  segundosRafaga,
+).map((indices, n) => {
+  const fotos = indices.map((i) => unicas[i]);
+  fotos.forEach((f) => rafagaDe.set(f, n));
+  return {
+    dia: fotos[0].fecha!.dia,
+    desde: fotos[0].fecha!.hora,
+    hasta: fotos.at(-1)!.fecha!.hora,
+    fotos: fotos.map((f) => f.ruta),
+  };
+});
+
+const parecidaDe = new Map<Fichero, number>();
+const parecidas = agruparParecidasPorHuella(
+  unicas.map((f) => f.cache.dhash),
+  {
+    separar: (i, j) => rafagaDe.has(unicas[i]) && rafagaDe.get(unicas[i]) === rafagaDe.get(unicas[j]),
+  },
+).map((indices, n) => {
+  const fotos = indices.map((i) => unicas[i]).sort((a, b) => (a.fecha?.dia ?? '~').localeCompare(b.fecha?.dia ?? '~'));
+  fotos.forEach((f) => parecidaDe.set(f, n));
+  return fotos.map((f) => f.ruta);
+});
+
+// ── 4. Calendario ────────────────────────────────────────────────────────────
+
+const fechadas: FotoFechada[] = [];
+const sinFecha: string[] = [];
+const porRuta = new Map(unicas.map((f) => [f.ruta, f]));
+for (const f of unicas) {
+  if (f.fecha) fechadas.push({ ruta: f.ruta, video: f.video, ...f.fecha });
+  else sinFecha.push(f.ruta);
 }
 
 const calendario = agruparPorDia(fechadas, hoyLocal(), años);
@@ -113,10 +287,27 @@ await writeFile(
       desde: calendario.desde,
       hasta: calendario.hasta,
       dias: Object.fromEntries(
-        [...calendario.dias].map(([dia, fotos]) => [dia, fotos.map(({ ruta, hora, origen, video }) => ({ ruta, hora, origen, video }))]),
+        [...calendario.dias].map(([dia, fotos]) => [
+          dia,
+          fotos.map(({ ruta, hora, origen, video }) => {
+            const f = porRuta.get(ruta)!;
+            return {
+              ruta,
+              hora,
+              origen,
+              video,
+              copias: copiasDe.get(f)?.length || undefined,
+              rafaga: rafagaDe.get(f),
+              parecidas: parecidaDe.get(f),
+            };
+          }),
+        ]),
       ),
       fueraDeRango: calendario.fueraDeRango,
       sinFecha,
+      repetidas,
+      rafagas,
+      parecidas,
     },
     null,
     2,
@@ -130,7 +321,10 @@ const porAño = new Map<string, number>();
 for (const [dia, fotos] of calendario.dias) porAño.set(dia.slice(0, 4), (porAño.get(dia.slice(0, 4)) ?? 0) + fotos.length);
 
 const nVideos = imagenes.filter((f) => VIDEOS.test(f)).length;
+const nCopias = repetidas.reduce((n, r) => n + r.copias.length, 0);
 console.log(`${imagenes.length - nVideos} fotos y ${nVideos} vídeos en ${relative(raiz, origen)}/`);
+console.log(`  repetidas: ${nCopias} copias de ${repetidas.length} fotos (no salen en el calendario)`);
+console.log(`  ráfagas: ${rafagas.length} · grupos de parecidas: ${parecidas.length}`);
 console.log(`  fecha por EXIF: ${porOrigen.exif} · por el vídeo: ${porOrigen.video} · por Takeout: ${porOrigen.takeout} · por nombre: ${porOrigen.nombre}`);
 console.log(`  sin fecha: ${sinFecha.length} · fuera de rango: ${calendario.fueraDeRango.length}`);
 console.log(`Calendario del ${calendario.desde} al ${calendario.hasta}: ${calendario.dias.size} días con fotos`);

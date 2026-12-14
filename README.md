@@ -82,7 +82,10 @@ Cambia `CLAVE_FAMILIA` en `.env` y ejecuta `npm run cifrar -- --nueva-clave`. Se
 Ordena por fecha las fotos y vídeos de la familia (hasta 15 años atrás) y los agrupa por contenido. Todo ocurre en tu ordenador y el resultado se queda en `privado/`: de momento no se publica nada.
 
 1. Pon las fotos y vídeos en `privado/google-fotos/`. Puede ser una exportación de [Google Takeout](https://takeout.google.com) (solo Google Fotos) tal cual, con sus subcarpetas y sus `.json`.
-2. `npm run ordenar-fotos` → `privado/calendario-fotos.json`: fotos agrupadas por día. La fecha sale del EXIF de la foto o de la cabecera del vídeo; si no la tienen, del `.json` de Takeout, y si tampoco, del nombre del fichero (`IMG_20190512_…`, `WhatsApp Image 2026-10-14 at …`). Opciones: `-- --años 10 --zona Europe/Madrid`.
+2. `npm run ordenar-fotos` → `privado/calendario-fotos.json`: fotos agrupadas por día. La fecha sale del EXIF de la foto o de la cabecera del vídeo; si no la tienen, del `.json` de Takeout, y si tampoco, del nombre del fichero (`IMG_20190512_…`, `WhatsApp Image 2026-10-14 at …`). Opciones: `-- --años 10 --zona Europe/Madrid --rafaga 10`. Además separa:
+   - **repetidas**: el mismo fichero dos veces (`idénticas`) u otra copia de la misma foto, reducida, recomprimida o reenviada por WhatsApp (`misma foto`). En el calendario sale una sola vez, la de más resolución, con la fecha más fiable de todas las copias. Una foto con un dibujo o un texto encima no cuenta como copia.
+   - **ráfagas**: fotos distintas hechas con 10 segundos o menos entre una y otra (con `--rafaga` se cambia).
+   - **parecidas**: mismo encuadre o casi, pero en otro momento.
 3. `npm run analizar-fotos` → `privado/grupos-fotos.json`, con:
    - **categorías** (paisaje, playa, perro, gato, grupo de gente, retrato, comida, celebración...), definidas en `src/lib/categorias-fotos.ts`;
    - **referencias**: para encontrar algo concreto, como el perro de la familia, crea `privado/referencias/toby/` con 5-10 fotos variadas de Toby (solo él, de distintos ángulos);
