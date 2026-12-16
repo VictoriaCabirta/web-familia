@@ -102,10 +102,21 @@ describe('agruparPorDia', () => {
         foto('futura.jpg', '2027-01-01'),
       ],
       '2026-12-14',
+      15,
     );
     expect(c.desde).toBe('2011-12-14');
     expect([...c.dias.keys()]).toEqual(['2011-12-14', '2020-01-01']);
     expect(c.dias.get('2020-01-01')!.map((f) => f.ruta)).toEqual(['b.jpg', 'c.jpg', 'sin-hora.jpg']);
     expect(c.fueraDeRango.map((f) => f.ruta)).toEqual(['vieja.jpg', 'futura.jpg']);
+  });
+
+  it('sin límite empieza en la foto más antigua y solo deja fuera las futuras', () => {
+    const c = agruparPorDia(
+      [foto('2010.jpg', '2010-07-04'), foto('1995.jpg', '1995-08-15'), foto('futura.jpg', '2027-01-01')],
+      '2026-12-14',
+    );
+    expect(c.desde).toBe('1995-08-15');
+    expect([...c.dias.keys()]).toEqual(['1995-08-15', '2010-07-04']);
+    expect(c.fueraDeRango.map((f) => f.ruta)).toEqual(['futura.jpg']);
   });
 });
