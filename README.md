@@ -79,21 +79,27 @@ Cambia `CLAVE_FAMILIA` en `.env` y ejecuta `npm run cifrar -- --nueva-clave`. Se
 
 ## Calendario de fotos (en desarrollo)
 
-Ordena por fecha las fotos y vídeos de la familia (hasta 15 años atrás) y los agrupa por contenido. Todo ocurre en tu ordenador y el resultado se queda en `privado/`: de momento no se publica nada.
+Ordena por fecha las fotos y vídeos de la familia (desde la más antigua, sin límite), detecta las repetidas y las agrupa por parecido. Todo ocurre en tu ordenador y el resultado se queda en `privado/`: no se publica ni se sube nada.
 
-1. Pon las fotos y vídeos en `privado/google-fotos/`. Puede ser una exportación de [Google Takeout](https://takeout.google.com) (solo Google Fotos) tal cual, con sus subcarpetas y sus `.json`.
-2. `npm run ordenar-fotos` → `privado/calendario-fotos.json`: fotos agrupadas por día. La fecha sale del EXIF de la foto o de la cabecera del vídeo; si no la tienen, del `.json` de Takeout, y si tampoco, del nombre del fichero (`IMG_20190512_…`, `WhatsApp Image 2026-10-14 at …`). Opciones: `-- --años 10 --zona Europe/Madrid --rafaga 10`. Además separa:
+**Sin conexión.** `ordenar-fotos` y `revisar-fotos` se ejecutan con la red bloqueada (`scripts/sin-red.ts`) y con el modo de permisos de Node: solo pueden escribir en `privado/` y no pueden lanzar otros programas. Node avisa de que `--allow-addons` debilita los permisos: hace falta para `sharp`, que lee las imágenes y no se conecta a nada; la red sigue bloqueada.
+
+1. Pon las fotos y vídeos en una carpeta dentro de `privado/`, por ejemplo una o varias exportaciones de [Google Takeout](https://takeout.google.com) tal cual, con sus subcarpetas y sus `.json`.
+2. `npm run ordenar-fotos -- --origen "privado/fotos/Fotos y videos"` → `privado/calendario-fotos.json` (sin `--origen` usa `privado/google-fotos/`). La fecha sale del EXIF de la foto o de la cabecera del vídeo; si no la tienen, del `.json` de Takeout, y si tampoco, del nombre del fichero (`IMG_20190512_…`, `WhatsApp Image 2026-10-14 at …`). Además separa:
    - **repetidas**: el mismo fichero dos veces (`idénticas`) u otra copia de la misma foto, reducida, recomprimida o reenviada por WhatsApp (`misma foto`). En el calendario sale una sola vez, la de más resolución, con la fecha más fiable de todas las copias. Una foto con un dibujo o un texto encima no cuenta como copia.
-   - **ráfagas**: fotos distintas hechas con 10 segundos o menos entre una y otra (con `--rafaga` se cambia).
-   - **parecidas**: mismo encuadre o casi, pero en otro momento.
-3. `npm run analizar-fotos` → `privado/grupos-fotos.json`, con:
-   - **categorías** (paisaje, playa, perro, gato, grupo de gente, retrato, comida, celebración...), definidas en `src/lib/categorias-fotos.ts`;
-   - **referencias**: para encontrar algo concreto, como el perro de la familia, crea `privado/referencias/toby/` con 5-10 fotos variadas de Toby (solo él, de distintos ángulos);
-   - **parecidas**: grupos automáticos de fotos casi iguales (ráfagas, mismo sitio).
+   - **ráfagas**: fotos distintas hechas con 10 segundos o menos entre una y otra.
+   - **parecidas**: mismo encuadre o casi, pero en otro momento. Se compara la huella de los píxeles, sin IA.
 
-`analizar-fotos` usa el modelo CLIP en local: la primera vez descarga unos cientos de MB y analizar miles de fotos tarda (se guarda en `privado/cache-fotos/` y se continúa donde se quedó). Para analizar también los vídeos hace falta `ffmpeg` (`choco install ffmpeg`); sin él, los vídeos solo se ordenan por fecha. Las HEIC del iPhone pueden quedar sin analizar: aparecen en `sinAnalizar`.
+   Opciones: `--años 15` (solo hasta hace 15 años; por defecto no hay límite), `--zona Europe/Madrid`, `--rafaga 10` (segundos), `--parecidas 10` (bits de diferencia; menos, más estricto). La primera vez, con miles de fotos, tarda unos 20 minutos; después, unos 4 (las huellas se guardan en `privado/cache-fotos/`).
+3. `npm run revisar-fotos` → `privado/revisar-fotos.html`. Ábrela con doble clic: muestra las repetidas, las ráfagas y las parecidas con miniaturas; cada miniatura abre el original. Las copias repetidas vienen marcadas para borrar; revisa, cambia lo que quieras y pulsa «Generar orden» para obtener un comando de PowerShell que manda las marcadas a la papelera de reciclaje (se pueden recuperar). Avisa si en algún grupo marcas todas. Después, vuelve a ejecutar los pasos 2 y 3. Los `.json` de Takeout de las fotos borradas se quedan, pero no molestan.
 
-Si las referencias se quedan cortas o se pasan, ajusta `-- --umbral-referencia 0.85` (más bajo, más resultados y más errores). Hay también `--umbral-categoria` y `--umbral-grupo`.
+### Análisis con IA (opcional)
+
+`analizar-fotos` clasifica por contenido (paisaje, perro, grupo de gente…), busca algo concreto a partir de fotos de referencia (`privado/referencias/<nombre>/`) y agrupa por parecido de contenido. Usa CLIP, un modelo de pesos abiertos de OpenAI, **en local y sin conexión**: no aprende de las fotos ni envía nada (transformers.js desactiva la telemetría de onnxruntime).
+
+1. `npm run descargar-modelo`: una vez, con red; solo baja el modelo, no lee ninguna foto.
+2. `npm run analizar-fotos` (después de `ordenar-fotos`) → `privado/grupos-fotos.json`. Se ejecuta con la red bloqueada y no puede descargar nada.
+
+Para analizar los vídeos hace falta `ffmpeg`. Umbrales: `--umbral-referencia 0.85`, `--umbral-categoria 0.2`, `--umbral-grupo 0.9`.
 
 ## Desarrollo
 

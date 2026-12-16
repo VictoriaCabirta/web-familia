@@ -57,6 +57,27 @@ function conDetalle(h: string): boolean {
   return bits >= 4 && bits <= 60;
 }
 
+function bits32(x: number): number {
+  x -= (x >>> 1) & 0x55555555;
+  x = (x & 0x33333333) + ((x >>> 2) & 0x33333333);
+  return Math.imul((x + (x >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24;
+}
+
+/**
+ * dHash en dos enteros de 32 bits para comparar rápido (con decenas de miles de fotos
+ * se hacen miles de millones de comparaciones). Solo las que tienen detalle.
+ */
+function preparar(dhashes: readonly (string | null)[]): { indices: number[]; alto: Uint32Array; bajo: Uint32Array } {
+  const indices = dhashes.flatMap((h, i) => (h && conDetalle(h) ? [i] : []));
+  const alto = new Uint32Array(indices.length);
+  const bajo = new Uint32Array(indices.length);
+  indices.forEach((i, k) => {
+    alto[k] = parseInt(dhashes[i]!.slice(0, 8), 16);
+    bajo[k] = parseInt(dhashes[i]!.slice(8, 16), 16);
+  });
+  return { indices, alto, bajo };
+}
+
 class Conjuntos {
   private padre: number[];
   constructor(n: number) {
@@ -73,7 +94,9 @@ class Conjuntos {
     const m = new Map<number, number[]>();
     this.padre.forEach((_, i) => {
       const r = this.raiz(i);
-      m.set(r, [...(m.get(r) ?? []), i]);
+      const g = m.get(r);
+      if (g) g.push(i);
+      else m.set(r, [i]);
     });
     return [...m.values()].filter((g) => g.length > 1);
   }
@@ -97,11 +120,12 @@ export function diferenciaMiniaturas(a: Uint8Array, b: Uint8Array, tolerancia = 
 /** Pares con dHash casi igual que podrían ser copias (aún sin confirmar con miniaturas). */
 export function paresCandidatos(huellas: readonly Huella[], umbral = 4): [number, number][] {
   const pares: [number, number][] = [];
-  const conHash = huellas.flatMap((h, i) => (h.dhash && conDetalle(h.dhash) ? [i] : []));
-  for (let x = 0; x < conHash.length; x++) {
-    for (let y = x + 1; y < conHash.length; y++) {
-      const [i, j] = [conHash[x], conHash[y]];
-      if (distancia(huellas[i].dhash!, huellas[j].dhash!) > umbral) continue;
+  const { indices, alto, bajo } = preparar(huellas.map((h) => h.dhash));
+  for (let x = 0; x < indices.length; x++) {
+    const [ax, bx] = [alto[x], bajo[x]];
+    for (let y = x + 1; y < indices.length; y++) {
+      if (bits32(ax ^ alto[y]) + bits32(bx ^ bajo[y]) > umbral) continue;
+      const [i, j] = [indices[x], indices[y]];
       const [ti, tj] = [huellas[i].instanteCamara, huellas[j].instanteCamara];
       if (ti !== null && tj !== null && ti !== tj) continue; // dos disparos, no dos copias
       pares.push([i, j]);
@@ -164,22 +188,36 @@ export function agruparRafagas(instantes: readonly (number | null)[], maxSegundo
 }
 
 /**
- * Parecidas por huella visual: dHash a `hasta` bits o menos, salvo los pares que `separar`
- * diga (p. ej. los de una misma ráfaga, que ya van juntos). Se le pasan las fotos sin las
- * copias, así que lo que quede muy cerca es lo que no se confirmó como repetida.
+ * Parecidas por huella visual: dHash a `hasta` bits o menos de la primera foto del grupo
+ * (su «líder»), salvo los pares que `separar` diga (p. ej. los de una misma ráfaga, que ya
+ * van juntos). Comparar con el líder, y no con cualquier miembro, evita cadenas (A se parece
+ * a B, B a C...) que con miles de fotos acabarían juntando cosas que no se parecen.
+ * Conviene pasarlas en orden cronológico. Se le pasan las fotos sin las copias, así que lo
+ * que quede muy cerca es lo que no se confirmó como repetida.
  */
 export function agruparParecidasPorHuella(
   dhashes: readonly (string | null)[],
   { hasta = 10, separar = () => false }: { hasta?: number; separar?: (i: number, j: number) => boolean } = {},
 ): number[][] {
-  const c = new Conjuntos(dhashes.length);
-  const conHash = dhashes.flatMap((h, i) => (h && conDetalle(h) ? [i] : []));
-  for (let x = 0; x < conHash.length; x++) {
-    for (let y = x + 1; y < conHash.length; y++) {
-      const [i, j] = [conHash[x], conHash[y]];
-      const d = distancia(dhashes[i]!, dhashes[j]!);
-      if (d <= hasta && !separar(i, j)) c.unir(i, j);
+  const { indices, alto, bajo } = preparar(dhashes);
+  const lideres: number[] = []; // posiciones en `indices`
+  const grupos: number[][] = [];
+  for (let x = 0; x < indices.length; x++) {
+    let mejor = -1;
+    let mejorD = hasta + 1;
+    for (let g = 0; g < lideres.length; g++) {
+      const l = lideres[g];
+      const d = bits32(alto[x] ^ alto[l]) + bits32(bajo[x] ^ bajo[l]);
+      if (d < mejorD && !separar(indices[l], indices[x])) {
+        mejor = g;
+        mejorD = d;
+      }
+    }
+    if (mejor >= 0) grupos[mejor].push(indices[x]);
+    else {
+      lideres.push(x);
+      grupos.push([indices[x]]);
     }
   }
-  return c.grupos();
+  return grupos.filter((g) => g.length > 1);
 }

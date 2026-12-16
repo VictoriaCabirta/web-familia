@@ -1,11 +1,13 @@
 // Lee las fotos y vídeos de privado/google-fotos/ (por ejemplo, una exportación de Google Takeout),
-// averigua la fecha de cada una y las ordena en un calendario de hasta 15 años atrás.
+// averigua la fecha de cada una y las ordena en un calendario, desde la foto más antigua.
 // Detecta también las fotos repetidas (que salen una sola vez en el calendario) y las
 // separa de las ráfagas y de las que solo se parecen (ver src/lib/repetidas.ts).
 // El resultado se guarda en privado/calendario-fotos.json: no se publica nada.
 //
 //   npm run ordenar-fotos
-//   npm run ordenar-fotos -- --años 10 --zona Europe/Madrid --rafaga 10
+//   npm run ordenar-fotos -- --zona Europe/Madrid --rafaga 10 --parecidas 10
+//   npm run ordenar-fotos -- --años 15   (opcional: solo hasta hace 15 años)
+//   npm run ordenar-fotos -- --origen "privado/fotos/Fotos y videos"   (otra carpeta, relativa al proyecto)
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, open, readdir, readFile, stat, writeFile } from 'node:fs/promises';
@@ -37,19 +39,20 @@ import {
 } from '../src/lib/repetidas.ts';
 import { instanteDeVideo } from '../src/lib/video-fecha.ts';
 
-const EXTENSIONES = /\.(jpe?g|png|webp|heic|heif|mp4|mov|m4v|3gp)$/i;
-const VIDEOS = /\.(mp4|mov|m4v|3gp)$/i;
+const EXTENSIONES = /\.(jpe?g|png|webp|gif|heic|heif|mp4|mov|m4v|3gp|avi)$/i;
+const VIDEOS = /\.(mp4|mov|m4v|3gp|avi)$/i;
 
 function opcion(nombre: string, porDefecto: string): string {
   const i = process.argv.indexOf(`--${nombre}`);
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : porDefecto;
 }
 
-const años = Number(opcion('años', '15'));
+const años = opcion('años', '') ? Number(opcion('años', '')) : undefined;
 const zona = opcion('zona', 'Europe/Madrid');
 const segundosRafaga = Number(opcion('rafaga', '10'));
+const bitsParecidas = Number(opcion('parecidas', '10'));
 const raiz = fileURLToPath(new URL('../', import.meta.url));
-const origen = join(raiz, 'privado', 'google-fotos');
+const origen = join(raiz, opcion('origen', 'privado/google-fotos'));
 const destino = join(raiz, 'privado', 'calendario-fotos.json');
 const ficheroCache = join(raiz, 'privado', 'cache-fotos', 'huellas.json');
 
@@ -257,13 +260,19 @@ const rafagas = agruparRafagas(
 });
 
 const parecidaDe = new Map<Fichero, number>();
+// En orden cronológico, para que cada grupo tome como referencia su foto más antigua.
+const cronologicas = [...unicas].sort(
+  (a, b) => (a.fecha ? instanteLocal(a.fecha) ?? 0 : Infinity) - (b.fecha ? instanteLocal(b.fecha) ?? 0 : Infinity),
+);
 const parecidas = agruparParecidasPorHuella(
-  unicas.map((f) => f.cache.dhash),
+  cronologicas.map((f) => f.cache.dhash),
   {
-    separar: (i, j) => rafagaDe.has(unicas[i]) && rafagaDe.get(unicas[i]) === rafagaDe.get(unicas[j]),
+    hasta: bitsParecidas,
+    separar: (i, j) =>
+      rafagaDe.has(cronologicas[i]) && rafagaDe.get(cronologicas[i]) === rafagaDe.get(cronologicas[j]),
   },
 ).map((indices, n) => {
-  const fotos = indices.map((i) => unicas[i]).sort((a, b) => (a.fecha?.dia ?? '~').localeCompare(b.fecha?.dia ?? '~'));
+  const fotos = indices.map((i) => cronologicas[i]).sort((a, b) => (a.fecha?.dia ?? '~').localeCompare(b.fecha?.dia ?? '~'));
   fotos.forEach((f) => parecidaDe.set(f, n));
   return fotos.map((f) => f.ruta);
 });
@@ -284,6 +293,7 @@ await writeFile(
   destino,
   JSON.stringify(
     {
+      origen,
       desde: calendario.desde,
       hasta: calendario.hasta,
       dias: Object.fromEntries(

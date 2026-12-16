@@ -155,13 +155,19 @@ export interface Calendario {
   hasta: string;
   /** Días con fotos, en orden cronológico; las fotos de cada día, por hora. */
   dias: Map<string, FotoFechada[]>;
-  /** Fotos con fecha fuera del rango (demasiado antiguas o en el futuro). */
+  /** Fotos con fecha fuera del rango (en el futuro, o más antiguas que el límite si lo hay). */
   fueraDeRango: FotoFechada[];
 }
 
-/** Ordena las fotos por fecha y las agrupa por día, desde hace `años` años hasta `hoy`. */
-export function agruparPorDia(fotos: readonly FotoFechada[], hoy: string, años = 15): Calendario {
-  const desde = restarAños(hoy, años);
+/**
+ * Ordena las fotos por fecha y las agrupa por día hasta `hoy`. Sin límite, empieza en la foto
+ * más antigua; con `años`, solo hasta hace esos años. Las fechas futuras (cámara con la hora
+ * mal) se quedan siempre fuera.
+ */
+export function agruparPorDia(fotos: readonly FotoFechada[], hoy: string, años?: number): Calendario {
+  const pasadas = fotos.filter((f) => f.dia <= hoy).map((f) => f.dia);
+  const desde =
+    años !== undefined ? restarAños(hoy, años) : pasadas.reduce((min, d) => (d < min ? d : min), hoy);
   const ordenadas = [...fotos].sort(
     (x, y) =>
       x.dia.localeCompare(y.dia) || (x.hora ?? '99').localeCompare(y.hora ?? '99') || x.ruta.localeCompare(y.ruta),

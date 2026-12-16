@@ -10,8 +10,10 @@
     "test": "vitest run",
     "comprobar": "node scripts/cifrar.ts --comprobar",
     "cifrar": "node --env-file-if-exists=.env scripts/cifrar.ts",
-    "ordenar-fotos": "node scripts/ordenar-fotos.ts",
-    "analizar-fotos": "node scripts/analizar-fotos.ts"
+    "ordenar-fotos": "node --permission --allow-addons --allow-fs-read=* --allow-fs-write=./privado --import ./scripts/sin-red.ts scripts/ordenar-fotos.ts",
+    "analizar-fotos": "node --import ./scripts/sin-red.ts scripts/analizar-fotos.ts",
+    "revisar-fotos": "node --permission --allow-addons --allow-fs-read=* --allow-fs-write=./privado --import ./scripts/sin-red.ts scripts/revisar-fotos.ts",
+    "descargar-modelo": "node scripts/descargar-modelo.ts"
   },
   "devDependencies": {
     "@huggingface/transformers": "^4.3.2",

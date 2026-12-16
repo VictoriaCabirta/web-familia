@@ -1,8 +1,10 @@
-// Analiza el contenido de las fotos (y de un fotograma de cada vídeo) con CLIP, en local,
-// y las agrupa por parecido. Las fotos no salen del ordenador: solo se descarga el modelo
-// la primera vez (unos cientos de MB, desde Hugging Face).
+// Analiza el contenido de las fotos (y de un fotograma de cada vídeo) con CLIP, en local
+// y SIN CONEXIÓN: npm lo ejecuta con scripts/sin-red.ts y aquí se prohíbe descargar modelos.
+// CLIP es un modelo de OpenAI de pesos abiertos; se ejecuta en este ordenador, no aprende de
+// las fotos y no envía nada a nadie (transformers.js desactiva la telemetría de onnxruntime).
 //
-// Antes hay que ejecutar `npm run ordenar-fotos`. Resultado en privado/grupos-fotos.json:
+// Antes: `npm run descargar-modelo` (una vez, con red, sin tocar ninguna foto)
+// y `npm run ordenar-fotos`. Resultado en privado/grupos-fotos.json:
 //   - categorias: paisaje, perro, grupo de gente... (src/lib/categorias-fotos.ts)
 //   - referencias: una carpeta por cosa concreta en privado/referencias/, p. ej.
 //     privado/referencias/toby/ con 5-10 fotos variadas del perro → fotos donde sale Toby
@@ -22,6 +24,7 @@ import {
   CLIPTextModelWithProjection,
   CLIPVisionModelWithProjection,
   RawImage,
+  env,
 } from '@huggingface/transformers';
 import sharp from 'sharp';
 import { CATEGORIAS } from '../src/lib/categorias-fotos.ts';
@@ -100,7 +103,9 @@ async function aRawImage(entrada: string | Buffer): Promise<RawImage> {
 
 // ── Modelo ───────────────────────────────────────────────────────────────────
 
-console.log(`Cargando ${MODELO} (la primera vez se descarga)...`);
+// Sin conexión: el modelo tiene que estar ya descargado (npm run descargar-modelo).
+env.allowRemoteModels = false;
+console.log(`Cargando ${MODELO} (sin conexión)...`);
 const procesador = await AutoProcessor.from_pretrained(MODELO);
 const vision = await CLIPVisionModelWithProjection.from_pretrained(MODELO);
 
