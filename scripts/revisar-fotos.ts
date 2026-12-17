@@ -116,7 +116,7 @@ function tarjeta(ruta: string, papel: 'queda' | 'copia' | 'normal', grupo: strin
   const etiqueta = papel === 'queda' ? '<b class="queda">se queda</b>' : papel === 'copia' ? '<b class="copia">copia</b>' : '';
   return `<figure data-grupo="${grupo}" data-ruta="${esc(abs)}" data-bytes="${h?.tamaño ?? 0}"${VIDEOS.test(ruta) ? ' data-video="1"' : ''}>
 <a href="${esc(pathToFileURL(abs).href)}" target="_blank" title="Ver en grande">${imagen}</a>
-<figcaption>${etiqueta}<label><input type="checkbox"${papel === 'copia' ? ' checked' : ''}> borrar</label>
+<figcaption>${etiqueta}<div class="acciones"><label><input type="checkbox"${papel === 'copia' ? ' checked' : ''}> borrar</label><button type="button" class="guardar" title="Mantener esta foto y dejar de compararla con el resto del grupo">Guardar</button></div>
 <span>${esc(datos.join(' · '))}</span><small title="${esc(abs)}">${esc(ruta)}</small></figcaption></figure>`;
 }
 
@@ -165,6 +165,12 @@ const html = `<!DOCTYPE html>
   .fila { display: flex; flex-wrap: wrap; gap: 8px; }
   figure { margin: 0; width: 180px; background: #fafafa; border: 2px solid #ebe9e4; border-radius: 8px; overflow: hidden; }
   figure.marcada { border-color: #c0392b; background: #fdecea; } figure.marcada img { opacity: .5; }
+  figure.guardada { border-color: #2e7d32; background: #edf7ee; }
+  .acciones { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  button.guardar { font-size: 12px; padding: 2px 8px; border: 1px solid #2e7d32; border-radius: 5px; background: #fff; color: #2e7d32; }
+  button.guardar:hover { background: #edf7ee; }
+  details.guardadas summary { background: #edf7ee; border-color: #a5d6a7; }
+  .vacia { display: none !important; }
   figure img, .sin { display: block; width: 180px; height: 135px; object-fit: cover; background: #ddd; }
   .sin { display: grid; place-items: center; color: #666; }
   figcaption { padding: 6px 8px; display: grid; gap: 2px; font-size: 12px; }
@@ -197,13 +203,13 @@ const html = `<!DOCTYPE html>
   <div>${esc(calendario.origen)} · ${nCopias} copias repetidas, ${calendario.rafagas.length} ráfagas, ${calendario.parecidas.length} grupos de parecidas.
   Pulsa una miniatura para abrir el original. Las copias repetidas vienen marcadas para borrar; revisa y cambia lo que quieras.</div>
 </header>
-<details open><summary><h2>Repetidas (${calendario.repetidas.length} grupos)</h2>
+<details open data-nombre="Repetidas"><summary><h2>Repetidas (${calendario.repetidas.length} grupos)</h2>
 <p>Se queda la de más resolución y mejor fecha; las demás son copias del mismo fichero o de la misma foto.</p></summary>
 <div class="grupos">${secRepetidas.join('\n')}</div></details>
-<details><summary><h2>Ráfagas (${calendario.rafagas.length})</h2>
+<details data-nombre="Ráfagas"><summary><h2>Ráfagas (${calendario.rafagas.length})</h2>
 <p>Fotos distintas hechas con pocos segundos de diferencia. Ninguna viene marcada: elige tú si sobra alguna.</p></summary>
 <div class="grupos">${secRafagas.join('\n')}</div></details>
-<details><summary><h2>Parecidas (${calendario.parecidas.length} grupos)</h2>
+<details data-nombre="Parecidas"><summary><h2>Parecidas (${calendario.parecidas.length} grupos)</h2>
 <p>Encuadre muy parecido en otro momento, o la misma imagen con algo añadido. Ninguna viene marcada.</p></summary>
 <div class="grupos">${secParecidas.join('\n')}</div></details>
 <footer>
@@ -216,7 +222,7 @@ const html = `<!DOCTYPE html>
     <li><button id="descargar">Descargar la orden</button> <span id="nombre"></span></li>
     <li>Abre PowerShell y ejecuta esta línea <button id="copiar">Copiar</button>
       <code id="comando"></code>
-      Si tu navegador guarda las descargas en otra carpeta, cambia la ruta.</li>
+      La línea busca sola tu carpeta de Descargas; si el navegador guarda en otra, cambia la ruta.</li>
     <li>Después, en la carpeta del proyecto, ejecuta estas dos órdenes y recarga esta página:
       <code>npm run ordenar-fotos -- --origen "${esc(origenRelativo)}"</code>
       <code>npm run revisar-fotos</code></li>
@@ -231,8 +237,9 @@ const html = `<!DOCTYPE html>
   <div id="v-pie">
     <span id="v-pos"></span><span id="v-datos"></span>
     <label><input type="checkbox" id="v-borrar"> <span id="v-borrar-texto">borrar</span></label>
+    <button id="v-guardar" type="button">Guardar</button>
     <a id="v-abrir" target="_blank">Abrir el original</a>
-    <span><kbd>←</kbd> <kbd>→</kbd> pasar · <kbd>B</kbd> marcar · <kbd>Esc</kbd> cerrar</span>
+    <span><kbd>←</kbd> <kbd>→</kbd> pasar · <kbd>B</kbd> marcar · <kbd>G</kbd> guardar · <kbd>Esc</kbd> cerrar</span>
   </div>
 </div>
 <script>
@@ -244,10 +251,79 @@ for (const f of figuras) {
   if (f.dataset.ruta in guardado) c.checked = guardado[f.dataset.ruta];
   c.addEventListener('change', () => { guardado[f.dataset.ruta] = c.checked; localStorage.setItem(CLAVE, JSON.stringify(guardado)); actualizar(); });
 }
+// ── Guardar: fotos que se mantienen y dejan de compararse con su grupo ──
+// Van a «<sección> guardadas», no se pueden marcar para borrar y se recuerdan en el navegador.
+// Se guarda la foto (el fichero): si sale en varias secciones, se guarda en todas.
+const CLAVE_GUARDADAS = CLAVE + ':guardadas';
+const guardadas = new Set(JSON.parse(localStorage.getItem(CLAVE_GUARDADAS) || '[]'));
+const destinos = new Map();
+for (const d of document.querySelectorAll('details[data-nombre]')) {
+  const g = document.createElement('details');
+  g.className = 'guardadas';
+  g.open = true;
+  g.dataset.nombre = d.dataset.nombre + ' guardadas';
+  g.innerHTML = '<summary><h2></h2><p>Fotos que has decidido mantener: ya no se comparan con el resto de su grupo y no se pueden marcar para borrar. «Devolver al grupo» las vuelve a su sitio.</p></summary><div class="grupos"></div>';
+  d.after(g);
+  destinos.set(d, g);
+}
+figuras.forEach((f, i) => { f._fila = f.parentElement; f._orden = i; });
+function insertarEnOrden(fila, f) {
+  const siguiente = [...fila.children].find((x) => x._orden > f._orden);
+  fila.insertBefore(f, siguiente || null);
+}
+function ponerGuardada(f, si) {
+  const casilla = f.querySelector('input');
+  if (si) {
+    const destino = destinos.get(f._fila.closest('details'));
+    let tarjeta = [...destino.querySelectorAll('section')].find((t) => t.dataset.grupo === f.dataset.grupo);
+    if (!tarjeta) {
+      tarjeta = document.createElement('section');
+      tarjeta.dataset.grupo = f.dataset.grupo;
+      tarjeta.innerHTML = '<h3></h3><div class="fila"></div>';
+      tarjeta.querySelector('h3').textContent = f._fila.closest('section').querySelector('h3').textContent;
+      destino.querySelector('.grupos').append(tarjeta);
+    }
+    insertarEnOrden(tarjeta.querySelector('.fila'), f);
+    casilla.checked = false;
+  } else {
+    insertarEnOrden(f._fila, f);
+  }
+  casilla.disabled = si;
+  f.classList.toggle('guardada', si);
+  f.querySelector('button.guardar').textContent = si ? 'Devolver al grupo' : 'Guardar';
+}
+function guardar(ruta, si) {
+  for (const f of figuras) if (f.dataset.ruta === ruta) ponerGuardada(f, si);
+  if (si) {
+    guardadas.add(ruta);
+    guardado[ruta] = false;
+  } else guardadas.delete(ruta);
+  localStorage.setItem(CLAVE_GUARDADAS, JSON.stringify([...guardadas]));
+  localStorage.setItem(CLAVE, JSON.stringify(guardado));
+  refrescar();
+}
+function refrescar() {
+  // Los grupos que se quedan sin fotos desaparecen; las secciones de guardadas, si están vacías, también.
+  for (const t of document.querySelectorAll('details section')) t.classList.toggle('vacia', !t.querySelector('figure'));
+  for (const g of destinos.values()) {
+    const n = g.querySelectorAll('figure').length;
+    g.classList.toggle('vacia', n === 0);
+    g.querySelector('h2').textContent = g.dataset.nombre + ' (' + n + ')';
+  }
+  actualizar();
+}
+for (const f of figuras) {
+  f.querySelector('button.guardar').addEventListener('click', () => guardar(f.dataset.ruta, !f.classList.contains('guardada')));
+}
+for (const ruta of guardadas) for (const f of figuras) if (f.dataset.ruta === ruta) ponerGuardada(f, true);
+
 function marcadas() {
   // Una misma foto puede salir en varios grupos (repetidas y ráfaga): cuenta si está marcada en alguno.
+  // Las guardadas nunca: se ha decidido mantenerlas.
   const m = new Map();
-  for (const f of figuras) if (f.querySelector('input').checked) m.set(f.dataset.ruta, Number(f.dataset.bytes));
+  for (const f of figuras) {
+    if (f.querySelector('input').checked && !guardadas.has(f.dataset.ruta)) m.set(f.dataset.ruta, Number(f.dataset.bytes));
+  }
   return m;
 }
 function actualizar() {
@@ -297,13 +373,16 @@ function mostrar() {
   document.getElementById('v-datos').textContent = f.querySelector('figcaption span').textContent;
   document.getElementById('v-abrir').href = url;
   const marcada = f.querySelector('input').checked;
+  const esGuardada = f.classList.contains('guardada');
   document.getElementById('v-borrar').checked = marcada;
+  document.getElementById('v-borrar').disabled = esGuardada;
+  document.getElementById('v-guardar').textContent = esGuardada ? 'Devolver al grupo' : 'Guardar';
   document.getElementById('v-borrar-texto').className = marcada ? 'marcado' : '';
   document.getElementById('v-ant').disabled = posVisor === 0;
   document.getElementById('v-sig').disabled = posVisor === grupoVisor.length - 1;
 }
 function abrirVisor(figura) {
-  grupoVisor = figuras.filter((f) => f.dataset.grupo === figura.dataset.grupo);
+  grupoVisor = [...figura.parentElement.querySelectorAll('figure')];
   posVisor = grupoVisor.indexOf(figura);
   visor.classList.add('abierto');
   document.body.style.overflow = 'hidden';
@@ -321,7 +400,17 @@ function mover(d) {
   posVisor = nueva;
   mostrar();
 }
+function guardarEnVisor() {
+  // La foto sale de esta tarjeta (va a guardadas o vuelve a su grupo): se pasa a la siguiente.
+  const f = grupoVisor[posVisor];
+  guardar(f.dataset.ruta, !f.classList.contains('guardada'));
+  grupoVisor.splice(posVisor, 1);
+  if (!grupoVisor.length) return cerrarVisor();
+  posVisor = Math.min(posVisor, grupoVisor.length - 1);
+  mostrar();
+}
 function alternarMarca() {
+  if (grupoVisor[posVisor].classList.contains('guardada')) return;
   const input = grupoVisor[posVisor].querySelector('input');
   input.checked = !input.checked;
   input.dispatchEvent(new Event('change'));
@@ -334,6 +423,7 @@ document.getElementById('v-ant').onclick = () => mover(-1);
 document.getElementById('v-sig').onclick = () => mover(1);
 document.getElementById('v-cerrar').onclick = cerrarVisor;
 document.getElementById('v-borrar').onchange = alternarMarca;
+document.getElementById('v-guardar').onclick = guardarEnVisor;
 visor.addEventListener('click', (e) => { if (e.target === visor || e.target.id === 'v-medio') cerrarVisor(); });
 document.addEventListener('keydown', (e) => {
   if (!visor.classList.contains('abierto')) return;
@@ -341,6 +431,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'ArrowRight') mover(1);
   else if (e.key === 'Escape') cerrarVisor();
   else if (e.key === 'b' || e.key === 'B') alternarMarca();
+  else if (e.key === 'g' || e.key === 'G') guardarEnVisor();
   else return;
   e.preventDefault();
 });
@@ -352,7 +443,8 @@ document.getElementById('generar').onclick = () => {
   document.getElementById('cuantas').textContent = marcadas().size;
   document.getElementById('nombre').textContent = nombre;
   document.getElementById('comando').textContent =
-    'powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\\\\Descargas\\\\' + nombre + '"';
+    // Windows sabe dónde está la carpeta de Descargas (puede estar en otra unidad, como E:).
+    'powershell -NoProfile -ExecutionPolicy Bypass -File "$((New-Object -ComObject Shell.Application).NameSpace(' + "'shell:Downloads'" + ').Self.Path)\\\\' + nombre + '"';
   panel.style.display = 'block';
 };
 document.getElementById('cerrar').onclick = () => (panel.style.display = 'none');
@@ -364,7 +456,7 @@ document.getElementById('descargar').onclick = () => {
   a.download = nombre;
   a.click();
 };
-actualizar();
+refrescar();
 </script>
 </body>
 </html>
