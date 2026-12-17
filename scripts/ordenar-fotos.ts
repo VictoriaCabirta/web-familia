@@ -42,6 +42,21 @@ import { instanteDeVideo } from '../src/lib/video-fecha.ts';
 const EXTENSIONES = /\.(jpe?g|png|webp|gif|heic|heif|mp4|mov|m4v|3gp|avi)$/i;
 const VIDEOS = /\.(mp4|mov|m4v|3gp|avi)$/i;
 
+// Opciones válidas. Cualquier otra cosa (p. ej. «-origin» en vez de «--origen») es un error:
+// si se ignorase, el script trabajaría con la carpeta por defecto sin que nadie se diera cuenta.
+const OPCIONES = ['origen', 'años', 'zona', 'rafaga', 'parecidas'];
+{
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i += 2) {
+    const nombre = args[i].startsWith('--') ? args[i].slice(2) : null;
+    if (!nombre || !OPCIONES.includes(nombre) || args[i + 1] === undefined || args[i + 1].startsWith('--')) {
+      console.error(`✗ Opción no válida: «${args[i]}». Las opciones son: ${OPCIONES.map((o) => `--${o} <valor>`).join(', ')}.`);
+      console.error('  Ejemplo: npm run ordenar-fotos -- --origen "privado/fotos/Fotos y videos"');
+      process.exit(1);
+    }
+  }
+}
+
 function opcion(nombre: string, porDefecto: string): string {
   const i = process.argv.indexOf(`--${nombre}`);
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : porDefecto;
