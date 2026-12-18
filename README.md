@@ -16,6 +16,54 @@ Un reto nuevo cada día: acertijos, adivinanzas, problemas, preguntas trampa y r
 - Al resolver un reto aparece una felicitación: la del propio reto (`premio`) o una genérica.
 - El progreso y la racha se guardan en el navegador de cada persona. La racha cuenta los retos resueltos **el mismo día**; un día sin reto no la rompe.
 
+## Comandos
+
+Resumen de todos los comandos. Se ejecutan desde la carpeta del proyecto con `npm run <nombre>`; las opciones van después de `--` (`npm run ordenar-fotos -- --origen "…"`). El detalle de cada uno está en su sección.
+
+### Web y retos
+
+| Comando | Para qué sirve |
+|---|---|
+| `npm run dev` | Abre la web en local mientras se edita; se recarga con cada cambio. Ver [Desarrollo](#desarrollo). |
+| `npm run build` | Comprueba los tipos y genera la web final en `dist/`. |
+| `npm run preview` | Muestra en local la web final, tal como se publicará. |
+| `npm test` | Pasa las pruebas automáticas. |
+| `npm run comprobar` | Revisa los retos y las fotos de `privado/` sin escribir nada. |
+| `npm run cifrar` | Cifra los retos y las fotos de `privado/` y los deja en `public/datos/`. Con `-- --nueva-clave` cambia la contraseña. Ver [Añadir un reto](#añadir-un-reto). |
+
+### Fotos (sin conexión y sin IA)
+
+Funcionan con la red bloqueada y solo pueden escribir en `privado/`. Ver [Calendario de fotos](#calendario-de-fotos-en-desarrollo).
+
+| Comando | Para qué sirve | Genera |
+|---|---|---|
+| `npm run ordenar-fotos` | Fecha cada foto y vídeo y detecta repetidas, ráfagas y parecidas. Usa la carpeta de la última vez; la primera, `-- --origen "privado/fotos/Fotos y videos"`. | `privado/calendario-fotos.json` |
+| `npm run revisar-fotos` | Página para revisar repetidas, ráfagas y parecidas: borrar, guardar, separar y unir. | `privado/revisar-fotos.html` |
+| `npm run ver-calendario` | Página del calendario: favoritas, borrar, grupos, descripciones y fechas. | `privado/calendario-fotos.html` |
+| **`npm run actualizar-fotos`** | Los tres anteriores seguidos. Se usa después de cualquier cambio; luego F5 en la página. | Las tres cosas |
+| `npm run escribir-en-fotos -- --datos "<Descargas>\datos-fotos-….json" [--probar]` | Escribe las descripciones y las fechas corregidas dentro de los JPG originales (con copia de los metadatos para deshacer). `--probar` solo cuenta lo que haría. Ver [Añadir descripciones](#añadir-descripciones-a-las-fotos) y [Corregir fechas](#corregir-fechas). | Cambios en los JPG y `privado/descripciones.json`, `privado/fechas-corregidas.json` |
+| `npm run guardar-decisiones -- --datos "<Descargas>\decisiones-grupos-….json"` | Guarda los «No es del grupo» y «Unir con…» de la página de revisión; `ordenar-fotos` los respeta. Ver [Corregir los grupos](#corregir-los-grupos-separar-y-unir). | `privado/decisiones-grupos.json` |
+
+Las páginas muestran la orden exacta, lista para copiar, al exportar. Los borrados se hacen con el `.ps1` que descarga la página.
+
+### IA local (opcional)
+
+Ver [Análisis con IA local](#análisis-con-ia-local-opcional).
+
+| Comando | Para qué sirve |
+|---|---|
+| `npm run descargar-modelo` | Descarga el modelo CLIP una vez. Es el único paso con red y no lee ninguna foto. |
+| `npm run analizar-fotos` | Agrupa las parecidas con la IA y aprende de las decisiones de separar y unir. Avisa antes de empezar, comprueba que no hay red y pide «sí». Lo aprendido se queda en `privado/ia/`. |
+
+### Ciclo habitual con las fotos
+
+1. `npm run actualizar-fotos` y abrir las páginas con doble clic (mejor en Chrome o Edge).
+2. Revisar: borrar, favoritas, descripciones, fechas, separar y unir grupos.
+3. Aplicar: `escribir-en-fotos` (primero con `--probar`), `guardar-decisiones` y el `.ps1` de borrado.
+4. `npm run actualizar-fotos` otra vez y F5.
+
+`scripts/sin-red.ts` (bloquea la red) y `scripts/miniaturas-fotos.ts` (miniaturas) los usan los demás scripts; no se ejecutan solos.
+
 ## Preparación (una vez por ordenador)
 
 1. `npm install` (requiere Node 24).
