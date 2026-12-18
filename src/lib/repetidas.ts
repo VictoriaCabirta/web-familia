@@ -164,10 +164,15 @@ export function agruparRepetidas(
 }
 
 /**
- * Ráfagas: fotos seguidas con no más de `maxSegundos` entre una y la siguiente.
+ * Ráfagas: fotos seguidas con no más de `maxSegundos` entre una y la siguiente y que, además,
+ * `compatibles` considere de la misma escena (por defecto, todas).
  * Recibe el instante de cada foto (null si no se sabe la hora) y devuelve grupos de índices.
  */
-export function agruparRafagas(instantes: readonly (number | null)[], maxSegundos = 10): number[][] {
+export function agruparRafagas(
+  instantes: readonly (number | null)[],
+  maxSegundos = 10,
+  compatibles: (anterior: number, siguiente: number) => boolean = () => true,
+): number[][] {
   const orden = instantes
     .map((t, i) => ({ t, i }))
     .filter((x): x is { t: number; i: number } => x.t !== null)
@@ -176,7 +181,9 @@ export function agruparRafagas(instantes: readonly (number | null)[], maxSegundo
   let actual: number[] = [];
   let anterior = -Infinity;
   for (const { t, i } of orden) {
-    if (t - anterior > maxSegundos * 1000) {
+    // Se corta si pasa demasiado tiempo o si la foto no se parece a la anterior (otra escena,
+    // o la misma hora de otro día en una cámara que perdió la fecha).
+    if (t - anterior > maxSegundos * 1000 || (actual.length && !compatibles(actual[actual.length - 1], i))) {
       if (actual.length > 1) grupos.push(actual);
       actual = [];
     }
@@ -220,4 +227,105 @@ export function agruparParecidasPorHuella(
     }
   }
   return grupos.filter((g) => g.length > 1);
+}
+
+// ── Huella de color ──────────────────────────────────────────────────────────
+// El dHash solo mira dónde hay más o menos luz, en gris: un cielo azul sobre arena y un techo
+// blanco sobre una alfombra dan casi la misma huella. La huella de color (la foto reducida a 8×8
+// en RGB) separa esos casos.
+
+/** Huella de color: los 8×8 píxeles RGB (192 bytes) de la foto reducida, en base64. */
+export function colorDeMiniatura(rgb: ArrayLike<number>): string {
+  if (rgb.length !== 192) throw new Error('la huella de color necesita 8×8 píxeles RGB');
+  return Buffer.from(Uint8Array.from(rgb)).toString('base64');
+}
+
+/** Diferencia media por canal entre dos huellas de color (0 = iguales, 255 = opuestas). */
+export function diferenciaColor(a: string, b: string): number {
+  const x = Buffer.from(a, 'base64');
+  const y = Buffer.from(b, 'base64');
+  let suma = 0;
+  for (let k = 0; k < x.length; k++) suma += Math.abs(x[k] - y[k]);
+  return suma / x.length;
+}
+
+/**
+ * Decisiones de quien revisa: pares que van juntos («unir») o separados («separar»).
+ * Se aplican en orden: la última decisión sobre un par es la que vale.
+ */
+export interface Decision {
+  tipo: 'unir' | 'separar';
+  /** Con «separar»: la foto que se saca. Con «unir»: no se usa. */
+  foto?: string;
+  /** Con «separar»: las fotos de las que se separa. Con «unir»: todas las que van juntas. */
+  fotos: string[];
+}
+const clavePar = (a: string, b: string) => (a < b ? a + '\n' + b : b + '\n' + a);
+
+export class Decisiones {
+  private pares = new Map<string, 'unir' | 'separar'>();
+  constructor(decisiones: readonly Decision[] = []) {
+    for (const d of decisiones) {
+      if (d.tipo === 'separar' && d.foto) for (const o of d.fotos) if (o !== d.foto) this.pares.set(clavePar(d.foto, o), 'separar');
+      if (d.tipo === 'unir') {
+        for (let i = 0; i < d.fotos.length; i++)
+          for (let j = i + 1; j < d.fotos.length; j++) this.pares.set(clavePar(d.fotos[i], d.fotos[j]), 'unir');
+      }
+    }
+  }
+  separadas(a: string, b: string) {
+    return this.pares.get(clavePar(a, b)) === 'separar';
+  }
+  get tamaño() {
+    return this.pares.size;
+  }
+  /** Pares que van juntos. */
+  *uniones(): Generator<[string, string]> {
+    for (const [k, v] of this.pares) if (v === 'unir') yield k.split('\n') as [string, string];
+  }
+}
+
+/**
+ * Aplica las decisiones a unos grupos (de rutas): une los grupos que tienen fotos que van juntas
+ * (y añade las fotos unidas que no estaban en ninguno) y saca de cada grupo las fotos separadas
+ * de otras del mismo grupo. Devuelve los grupos de 2 o más.
+ */
+export function aplicarDecisiones(grupos: readonly string[][], decisiones: Decisiones): string[][] {
+  const padre = new Map<string, string>();
+  const raiz = (x: string): string => {
+    let r = x;
+    while (padre.get(r) !== r) r = padre.get(r)!;
+    padre.set(x, r);
+    return r;
+  };
+  const unir = (a: string, b: string) => {
+    for (const x of [a, b]) if (!padre.has(x)) padre.set(x, x);
+    const ra = raiz(a);
+    const rb = raiz(b);
+    if (ra !== rb) padre.set(rb, ra);
+  };
+  for (const g of grupos) {
+    if (!padre.has(g[0])) padre.set(g[0], g[0]);
+    for (const x of g.slice(1)) unir(g[0], x);
+  }
+  for (const [a, b] of decisiones.uniones()) unir(a, b);
+  const componentes = new Map<string, string[]>();
+  for (const x of padre.keys()) {
+    const r = raiz(x);
+    if (!componentes.has(r)) componentes.set(r, []);
+    componentes.get(r)!.push(x);
+  }
+  const resultado: string[][] = [];
+  for (const c of componentes.values()) {
+    // Mientras haya un par separado dentro, sale la foto con más conflictos.
+    const miembros = [...c];
+    for (;;) {
+      const conflictos = miembros.map((x) => miembros.filter((y) => y !== x && decisiones.separadas(x, y)).length);
+      const max = Math.max(0, ...conflictos);
+      if (!max) break;
+      miembros.splice(conflictos.indexOf(max), 1);
+    }
+    if (miembros.length > 1) resultado.push(miembros);
+  }
+  return resultado;
 }

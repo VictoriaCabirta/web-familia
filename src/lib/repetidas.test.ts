@@ -3,6 +3,10 @@ import { fechaDeExif, instanteLocal } from './fotos-fecha.ts';
 import {
   agruparParecidasPorHuella,
   agruparRafagas,
+  aplicarDecisiones,
+  colorDeMiniatura,
+  Decisiones,
+  diferenciaColor,
   agruparRepetidas,
   dhashDeGrises,
   diferenciaMiniaturas,
@@ -105,5 +109,50 @@ describe('agruparParecidasPorHuella', () => {
   });
   it('respeta los pares que se piden separar (p. ej. de una misma ráfaga)', () => {
     expect(agruparParecidasPorHuella([BASE, cambiar(BASE, 7)], { separar: () => true })).toEqual([]);
+  });
+});
+
+describe('ráfagas con escena', () => {
+  const t0 = Date.UTC(2007, 0, 1, 0, 0, 0);
+  it('corta la ráfaga cuando la foto no se parece a la anterior', () => {
+    // 0 y 2 son de un día y 1 de otro, con la misma «hora» (cámara que perdió la fecha).
+    const instantes = [t0 + 5_000, t0 + 8_000, t0 + 12_000, t0 + 15_000];
+    const escena = ['a', 'b', 'a', 'a'];
+    expect(agruparRafagas(instantes, 10, (x, y) => escena[x] === escena[y])).toEqual([[2, 3]]);
+  });
+});
+
+describe('huella de color', () => {
+  const plano = (r: number, g: number, b: number) => colorDeMiniatura(Array.from({ length: 64 }, () => [r, g, b]).flat());
+  it('mide la diferencia media por canal', () => {
+    expect(diferenciaColor(plano(10, 20, 30), plano(10, 20, 30))).toBe(0);
+    expect(diferenciaColor(plano(0, 0, 0), plano(30, 60, 90))).toBe(60);
+  });
+  it('exige 8×8 píxeles RGB', () => {
+    expect(() => colorDeMiniatura([1, 2, 3])).toThrow('8×8');
+  });
+});
+
+describe('decisiones de quien revisa', () => {
+  it('separar saca la foto del grupo y deja el resto', () => {
+    const d = new Decisiones([{ tipo: 'separar', foto: 'b', fotos: ['a', 'c'] }]);
+    expect(aplicarDecisiones([['a', 'b', 'c']], d)).toEqual([['a', 'c']]);
+  });
+  it('separar en un grupo de dos lo deshace', () => {
+    expect(aplicarDecisiones([['a', 'b']], new Decisiones([{ tipo: 'separar', foto: 'a', fotos: ['b'] }]))).toEqual([]);
+  });
+  it('unir junta dos grupos y añade fotos sueltas', () => {
+    const d = new Decisiones([{ tipo: 'unir', fotos: ['a', 'c', 'x'] }]);
+    const r = aplicarDecisiones([['a', 'b'], ['c', 'd'], ['e', 'f']], d).map((g) => g.sort());
+    expect(r).toContainEqual(['a', 'b', 'c', 'd', 'x']);
+    expect(r).toContainEqual(['e', 'f']);
+  });
+  it('la última decisión sobre un par es la que vale', () => {
+    const d = new Decisiones([
+      { tipo: 'separar', foto: 'a', fotos: ['b'] },
+      { tipo: 'unir', fotos: ['a', 'b'] },
+    ]);
+    expect(d.separadas('a', 'b')).toBe(false);
+    expect(aplicarDecisiones([['a', 'b']], d)).toEqual([['a', 'b']]);
   });
 });

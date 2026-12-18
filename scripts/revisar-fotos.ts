@@ -8,11 +8,10 @@
 //
 //   npm run ordenar-fotos -- --origen "privado/fotos/Fotos y videos"
 //   npm run revisar-fotos
-import { createHash } from 'node:crypto';
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import sharp from 'sharp';
+import { existe, hacerMiniaturas, nombreMiniatura, VIDEOS } from './miniaturas-fotos.ts';
 
 const raiz = fileURLToPath(new URL('../', import.meta.url));
 const privado = join(raiz, 'privado');
@@ -39,6 +38,19 @@ if (!calendario.origen) {
   console.error('✗ calendario-fotos.json es de una versión anterior: vuelve a ejecutar `npm run ordenar-fotos`.');
   process.exit(1);
 }
+// Decisiones ya guardadas con `npm run guardar-decisiones` (separar fotos de un grupo, unir grupos).
+interface DecisionGuardada {
+  id: string;
+  tipo: 'unir' | 'separar';
+  seccion: 'rafagas' | 'parecidas' | 'ia';
+  foto?: string;
+  fotos: string[];
+  fecha?: string;
+}
+const decisionesGuardadas: DecisionGuardada[] = await readFile(join(privado, 'decisiones-grupos.json'), 'utf8')
+  .then((t) => JSON.parse(t))
+  .then((d) => (d.origen === calendario.origen ? d.decisiones : []), () => []);
+
 const huellas: Record<string, { tamaño: number; pixeles: number }> = await readFile(
   join(privado, 'cache-fotos', 'huellas.json'),
   'utf8',
@@ -52,50 +64,34 @@ for (const [dia, fotos] of Object.entries(calendario.dias)) for (const f of foto
 for (const f of calendario.fueraDeRango) fecha.set(f.ruta, `${f.dia} ${f.hora ?? ''} (fuera de rango)`);
 for (const r of calendario.repetidas) for (const c of r.copias) fecha.set(c, fecha.get(r.principal) ?? '');
 
-const VIDEOS = /\.(mp4|mov|m4v|3gp|avi)$/i;
+// Grupos de la IA local (npm run analizar-fotos), si se ha ejecutado. Esta página no usa IA:
+// solo enseña lo que dejó ese comando. Las fotos que ya no existen se quitan.
+const gruposIa: string[][] = await readFile(join(privado, 'grupos-fotos.json'), 'utf8')
+  .then((t) => JSON.parse(t))
+  .then((d) => (d.origen === calendario.origen ? (d.parecidas as { ruta: string }[][]).map((g) => g.map((f) => f.ruta)) : []), () => []);
+for (const g of gruposIa) for (let i = g.length - 1; i >= 0; i--) if (!(await existe(join(calendario.origen, g[i])))) g.splice(i, 1);
+const gruposIaVivos = gruposIa.filter((g) => g.length > 1);
 
 // ── Miniaturas ───────────────────────────────────────────────────────────────
-
-const existe = (p: string) => access(p).then(() => true, () => false);
-const nombreMiniatura = (ruta: string) => `${createHash('sha1').update(ruta).digest('hex').slice(0, 20)}.jpg`;
 
 const todas = new Set<string>();
 for (const r of calendario.repetidas) [r.principal, ...r.copias].forEach((x) => todas.add(x));
 for (const r of calendario.rafagas) r.fotos.forEach((x) => todas.add(x));
 for (const g of calendario.parecidas) g.forEach((x) => todas.add(x));
+const conIa = new Set(todas);
+for (const g of gruposIaVivos) g.forEach((x) => conIa.add(x));
 
 // Si alguna foto ya no está (se borró después de ordenar-fotos), los datos están desfasados.
 // No se genera la página: con datos viejos podría proponer borrar la única copia que queda.
-const origenRelativo = relative(raiz, calendario.origen).replaceAll('\\', '/');
 let desaparecidas = 0;
 for (const ruta of todas) if (!(await existe(join(calendario.origen, ruta)))) desaparecidas++;
 if (desaparecidas > 0) {
   console.error(`✗ ${desaparecidas} fotos de calendario-fotos.json ya no existen: los datos son de antes de borrar.`);
-  console.error(`  Ejecuta antes: npm run ordenar-fotos -- --origen "${origenRelativo}"`);
+  console.error('  Ejecuta: npm run actualizar-fotos (vuelve a ordenar las fotos y rehace las páginas)');
   process.exit(1);
 }
 
-await mkdir(carpetaMiniaturas, { recursive: true });
-let hechas = 0;
-const sinMiniatura = new Set<string>();
-for (const ruta of todas) {
-  if (VIDEOS.test(ruta)) {
-    sinMiniatura.add(ruta);
-    continue;
-  }
-  const salida = join(carpetaMiniaturas, nombreMiniatura(ruta));
-  if (await existe(salida)) continue;
-  try {
-    await sharp(join(calendario.origen, ruta))
-      .rotate()
-      .resize(240, 240, { fit: 'inside', withoutEnlargement: true })
-      .jpeg({ quality: 70 })
-      .toFile(salida);
-  } catch {
-    sinMiniatura.add(ruta);
-  }
-  if (++hechas % 500 === 0) console.log(`  ${hechas} miniaturas...`);
-}
+const { hechas, sinMiniatura } = await hacerMiniaturas(calendario.origen, carpetaMiniaturas, conIa);
 
 // ── Página ───────────────────────────────────────────────────────────────────
 
@@ -120,8 +116,8 @@ function tarjeta(ruta: string, papel: 'queda' | 'copia' | 'normal', grupo: strin
 <span>${esc(datos.join(' · '))}</span><small title="${esc(abs)}">${esc(ruta)}</small></figcaption></figure>`;
 }
 
-const bloque = (titulo: string, cabecera: string, tarjetas: string[]) =>
-  `<section><h3>${esc(titulo)}</h3>${cabecera}<div class="fila">${tarjetas.join('')}</div></section>`;
+const bloque = (titulo: string, cabecera: string, tarjetas: string[], seccion = '', grupo = '') =>
+  `<section${seccion ? ` data-seccion="${seccion}" data-grupo="${grupo}"` : ''}><h3>${esc(titulo)}</h3>${cabecera}<div class="fila">${tarjetas.join('')}</div></section>`;
 
 const secRepetidas = calendario.repetidas.map((r, n) =>
   bloque(
@@ -133,11 +129,15 @@ const secRepetidas = calendario.repetidas.map((r, n) =>
 const secRafagas = [...calendario.rafagas]
   .sort((a, b) => b.fotos.length - a.fotos.length)
   .map((r, n) =>
-    bloque(`${r.dia} · ${r.desde}–${r.hasta} · ${r.fotos.length} fotos`, '', r.fotos.map((f) => tarjeta(f, 'normal', `f${n}`))),
+    bloque(`${r.dia} · ${r.desde}–${r.hasta} · ${r.fotos.length} fotos`, '', r.fotos.map((f) => tarjeta(f, 'normal', `f${n}`)), 'rafagas', `f${n}`),
   );
 const secParecidas = [...calendario.parecidas]
   .sort((a, b) => b.length - a.length)
-  .map((g, n) => bloque(`${g.length} fotos`, '', g.map((f) => tarjeta(f, 'normal', `p${n}`))));
+  .map((g, n) => bloque(`${g.length} fotos`, '', g.map((f) => tarjeta(f, 'normal', `p${n}`)), 'parecidas', `p${n}`));
+
+const secIa = [...gruposIaVivos]
+  .sort((a, b) => b.length - a.length)
+  .map((g, n) => bloque(`${g.length} fotos`, '', g.map((f) => tarjeta(f, 'normal', `i${n}`)), 'ia', `i${n}`));
 
 const nCopias = calendario.repetidas.reduce((s, r) => s + r.copias.length, 0);
 
@@ -175,7 +175,21 @@ const html = `<!DOCTYPE html>
   .sin { display: grid; place-items: center; color: #666; }
   figcaption { padding: 6px 8px; display: grid; gap: 2px; font-size: 12px; }
   figcaption small { color: #777; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .queda { color: #1e7d32; } .copia { color: #b3541e; }
+  .queda { color: #1e7d32; } .copia { color: #b3541e; } .fav { color: #b08900; }
+  figure.favorita { border-color: #e0b400; }
+  /* Separar y unir */
+  .decidir { display: flex; gap: 4px; margin-top: 2px; }
+  .decidir button, section .unir, section .unir-aqui, .pendiente button, #decisiones-guardadas button { font-size: 12px; padding: 1px 7px; border: 1px solid #8a7fb8; border-radius: 5px; background: #fff; color: #4b3f8a; }
+  figure.separada { border-color: #8a7fb8; border-style: dashed; } figure.separada img { opacity: .45; }
+  section .unir-aqui { display: none; background: #4b3f8a; color: #fff; }
+  body.uniendo section[data-seccion].destino .unir-aqui { display: inline-block; }
+  body.uniendo section[data-seccion].origen-union { outline: 3px solid #4b3f8a; }
+  .pendiente { margin: 4px 0 6px; padding: 3px 8px; background: #efecf8; border-radius: 6px; font-size: 12px; color: #4b3f8a; }
+  #banda-union { position: fixed; top: 0; left: 0; right: 0; z-index: 6; padding: 10px 24px; background: #4b3f8a; color: #fff; display: none; }
+  body.uniendo #banda-union { display: block; }
+  #decisiones-guardadas li { margin: 4px 0; } #decisiones-guardadas small { color: #777; }
+  #orden-decisiones { display: none; position: fixed; top: 15%; left: 50%; transform: translateX(-50%); width: min(760px, 90vw); background: #fff; border: 1px solid #999; border-radius: 10px; padding: 20px; box-shadow: 0 8px 40px #0004; z-index: 8; }
+  #orden-decisiones code { display: block; margin-top: 6px; padding: 8px; background: #f3f3f3; border-radius: 6px; font: 12px monospace; word-break: break-all; user-select: all; }
   footer { position: fixed; bottom: 0; left: 0; right: 0; padding: 12px 24px; background: #fff; border-top: 1px solid #ccc; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
   .aviso { color: #c0392b; font-weight: 600; }
   button { font: inherit; padding: 6px 12px; cursor: pointer; }
@@ -212,10 +226,30 @@ const html = `<!DOCTYPE html>
 <details data-nombre="Parecidas"><summary><h2>Parecidas (${calendario.parecidas.length} grupos)</h2>
 <p>Encuadre muy parecido en otro momento, o la misma imagen con algo añadido. Ninguna viene marcada.</p></summary>
 <div class="grupos">${secParecidas.join('\n')}</div></details>
+${gruposIaVivos.length ? `<details data-nombre="Parecidas (IA)"><summary><h2>Parecidas (IA) (${gruposIaVivos.length} grupos)</h2>
+<p>Grupos que hizo la IA local (npm run analizar-fotos) por lo que sale en las fotos, ajustada con tus decisiones. Corrígelos igual: cada «No es del grupo» o «Unir con…» le enseña.</p></summary>
+<div class="grupos">${secIa.join('\n')}</div></details>` : ''}
+<details id="decisiones-guardadas"${decisionesGuardadas.length ? '' : ' hidden'}><summary><h2>Decisiones guardadas (${decisionesGuardadas.length})</h2>
+<p>Separaciones y uniones que ya se aplican al ordenar. «Olvidar» la deshace la próxima vez que guardes las decisiones.</p></summary>
+<ul id="lista-decisiones"></ul></details>
+<div id="banda-union">Elige el grupo con el que unirlo: pulsa «Unir aquí» en otro grupo de la misma sección. <button id="cancelar-union">Cancelar (Esc)</button></div>
 <footer>
   <span id="resumen"></span><span id="aviso" class="aviso"></span>
   <button id="generar">Mandar las marcadas a la papelera…</button>
+  <span id="resumen-decisiones"></span>
+  <button id="guardar-decisiones">Guardar las decisiones…</button>
 </footer>
+<div id="orden-decisiones">
+  <b>Guardar <span id="n-decisiones"></span></b> (separar fotos de un grupo, unir grupos). Así, al volver a ordenar, los grupos salen como has decidido.
+  <ol>
+    <li><button id="descargar-decisiones">Descargar las decisiones</button> <span id="nombre-decisiones"></span></li>
+    <li>En PowerShell, en la carpeta del proyecto, ejecuta estas dos órdenes <button id="copiar-decisiones">Copiar las dos</button>
+      <code id="comando-decisiones"></code>
+      <code>npm run actualizar-fotos</code>
+      y recarga esta página con F5.</li>
+  </ol>
+  <button id="cerrar-decisiones">Cerrar</button>
+</div>
 <div id="orden">
   <b>Mandar <span id="cuantas"></span> ficheros a la papelera de reciclaje</b> (se pueden recuperar desde la papelera).
   <ol>
@@ -223,9 +257,8 @@ const html = `<!DOCTYPE html>
     <li>Abre PowerShell y ejecuta esta línea <button id="copiar">Copiar</button>
       <code id="comando"></code>
       La línea busca sola tu carpeta de Descargas; si el navegador guarda en otra, cambia la ruta.</li>
-    <li>Después, en la carpeta del proyecto, ejecuta estas dos órdenes y recarga esta página:
-      <code>npm run ordenar-fotos -- --origen "${esc(origenRelativo)}"</code>
-      <code>npm run revisar-fotos</code></li>
+    <li>Después, en la carpeta del proyecto, ejecuta esta orden (vuelve a ordenar las fotos y rehace esta página y la del calendario) y recarga la página con F5:
+      <code>npm run actualizar-fotos</code></li>
   </ol>
   <button id="cerrar">Cerrar</button>
 </div>
@@ -246,9 +279,19 @@ const html = `<!DOCTYPE html>
 const CLAVE = 'revisar-fotos:' + ${JSON.stringify(calendario.origen)};
 const guardado = JSON.parse(localStorage.getItem(CLAVE) || '{}');
 const figuras = [...document.querySelectorAll('figure')];
+// Favoritas del calendario (ver-calendario): nunca se pueden marcar para borrar.
+// Solo se ven aquí si el navegador comparte los datos entre las dos páginas (Chrome y Edge lo hacen).
+const FAVORITAS = new Set(JSON.parse(localStorage.getItem('fotos:' + ${JSON.stringify(calendario.origen)} + ':favoritas') || '[]'));
+const esFavorita = (f) => FAVORITAS.has(f.dataset.ruta);
 for (const f of figuras) {
   const c = f.querySelector('input');
   if (f.dataset.ruta in guardado) c.checked = guardado[f.dataset.ruta];
+  if (esFavorita(f)) {
+    c.checked = false;
+    c.disabled = true;
+    f.classList.add('favorita');
+    f.querySelector('figcaption').insertAdjacentHTML('afterbegin', '<b class="fav" title="Favorita en el calendario: protegida, no se puede borrar">★ favorita</b>');
+  }
   c.addEventListener('change', () => { guardado[f.dataset.ruta] = c.checked; localStorage.setItem(CLAVE, JSON.stringify(guardado)); actualizar(); });
 }
 // ── Guardar: fotos que se mantienen y dejan de compararse con su grupo ──
@@ -288,7 +331,7 @@ function ponerGuardada(f, si) {
   } else {
     insertarEnOrden(f._fila, f);
   }
-  casilla.disabled = si;
+  casilla.disabled = si || esFavorita(f);
   f.classList.toggle('guardada', si);
   f.querySelector('button.guardar').textContent = si ? 'Devolver al grupo' : 'Guardar';
 }
@@ -322,7 +365,7 @@ function marcadas() {
   // Las guardadas nunca: se ha decidido mantenerlas.
   const m = new Map();
   for (const f of figuras) {
-    if (f.querySelector('input').checked && !guardadas.has(f.dataset.ruta)) m.set(f.dataset.ruta, Number(f.dataset.bytes));
+    if (f.querySelector('input').checked && !guardadas.has(f.dataset.ruta) && !esFavorita(f)) m.set(f.dataset.ruta, Number(f.dataset.bytes));
   }
   return m;
 }
@@ -375,7 +418,7 @@ function mostrar() {
   const marcada = f.querySelector('input').checked;
   const esGuardada = f.classList.contains('guardada');
   document.getElementById('v-borrar').checked = marcada;
-  document.getElementById('v-borrar').disabled = esGuardada;
+  document.getElementById('v-borrar').disabled = esGuardada || esFavorita(f);
   document.getElementById('v-guardar').textContent = esGuardada ? 'Devolver al grupo' : 'Guardar';
   document.getElementById('v-borrar-texto').className = marcada ? 'marcado' : '';
   document.getElementById('v-ant').disabled = posVisor === 0;
@@ -410,7 +453,7 @@ function guardarEnVisor() {
   mostrar();
 }
 function alternarMarca() {
-  if (grupoVisor[posVisor].classList.contains('guardada')) return;
+  if (grupoVisor[posVisor].classList.contains('guardada') || esFavorita(grupoVisor[posVisor])) return;
   const input = grupoVisor[posVisor].querySelector('input');
   input.checked = !input.checked;
   input.dispatchEvent(new Event('change'));
@@ -456,6 +499,156 @@ document.getElementById('descargar').onclick = () => {
   a.download = nombre;
   a.click();
 };
+// ── Separar y unir: decisiones que mandan sobre las reglas al volver a ordenar ──
+// Se apuntan aquí (pendientes, en el navegador) y se guardan con «Guardar las decisiones»:
+// npm run guardar-decisiones las añade a privado/decisiones-grupos.json, que lee ordenar-fotos.
+const ORIGEN = ${JSON.stringify(calendario.origen)};
+const GUARDADAS_D = ${JSON.stringify(decisionesGuardadas).replaceAll('<', '\\u003c')};
+const relativa = (abs) => abs.slice(ORIGEN.length + 1).replaceAll('\\\\', '/');
+const CLAVE_DECISIONES = 'fotos:' + ORIGEN + ':decisiones';
+const pendientes = JSON.parse(localStorage.getItem(CLAVE_DECISIONES) || '{}');
+pendientes.decisiones = (pendientes.decisiones || []).filter((d) => !GUARDADAS_D.some((g) => g.id === d.id)); // ya guardadas
+pendientes.olvidar = (pendientes.olvidar || []).filter((id) => GUARDADAS_D.some((g) => g.id === id));
+const guardarPendientes = () => localStorage.setItem(CLAVE_DECISIONES, JSON.stringify(pendientes));
+guardarPendientes();
+const nuevoId = () => 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const SECCION = { f: 'rafagas', p: 'parecidas', i: 'ia' };
+const NOMBRE_SECCION = { rafagas: 'ráfaga', parecidas: 'grupo de parecidas', ia: 'grupo de la IA' };
+const delGrupo = (grupo) => figuras.filter((x) => x.dataset.grupo === grupo);
+const separacion = (f) => pendientes.decisiones.find((d) => d.tipo === 'separar' && d.grupo === f.dataset.grupo && d.foto === relativa(f.dataset.ruta));
+for (const f of figuras) {
+  const seccion = SECCION[f.dataset.grupo[0]];
+  if (!seccion) continue;
+  const fila = document.createElement('div');
+  fila.className = 'decidir';
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'separar';
+  b.title = 'Esta foto no es de este grupo: al volver a ordenar, sale de él y no se vuelve a juntar con estas';
+  b.onclick = () => {
+    const ya = separacion(f);
+    if (ya) pendientes.decisiones.splice(pendientes.decisiones.indexOf(ya), 1);
+    else pendientes.decisiones.push({ id: nuevoId(), tipo: 'separar', seccion, grupo: f.dataset.grupo, fecha: new Date().toISOString(),
+      foto: relativa(f.dataset.ruta), fotos: delGrupo(f.dataset.grupo).filter((x) => x !== f).map((x) => relativa(x.dataset.ruta)) });
+    guardarPendientes();
+    pintarDecisiones();
+  };
+  fila.append(b);
+  f.querySelector('figcaption').append(fila);
+}
+let unirDesde = null;
+for (const t of document.querySelectorAll('section[data-seccion]')) {
+  const unir = document.createElement('button');
+  unir.type = 'button';
+  unir.className = 'unir';
+  unir.textContent = '🔗 Unir con…';
+  unir.title = 'Estas fotos son del mismo grupo que otras: elige con cuál unirlo';
+  unir.onclick = () => empezarUnion(t);
+  const aqui = document.createElement('button');
+  aqui.type = 'button';
+  aqui.className = 'unir-aqui';
+  aqui.textContent = 'Unir aquí';
+  aqui.onclick = () => terminarUnion(t);
+  const nota = document.createElement('div');
+  nota.className = 'pendiente';
+  nota.hidden = true;
+  t.querySelector('h3').append(' ', unir, ' ', aqui);
+  t.querySelector('h3').after(nota);
+}
+function empezarUnion(t) {
+  unirDesde = t;
+  document.body.classList.add('uniendo');
+  for (const x of document.querySelectorAll('section[data-seccion]')) {
+    x.classList.toggle('destino', x !== t && x.dataset.seccion === t.dataset.seccion);
+    x.classList.toggle('origen-union', x === t);
+  }
+}
+function cancelarUnion() {
+  unirDesde = null;
+  document.body.classList.remove('uniendo');
+}
+function terminarUnion(t) {
+  const a = unirDesde.dataset.grupo, b = t.dataset.grupo;
+  pendientes.decisiones.push({ id: nuevoId(), tipo: 'unir', seccion: t.dataset.seccion, grupos: [a, b], fecha: new Date().toISOString(),
+    fotos: [...new Set([...delGrupo(a), ...delGrupo(b)].map((x) => relativa(x.dataset.ruta)))] });
+  guardarPendientes();
+  cancelarUnion();
+  pintarDecisiones();
+}
+document.getElementById('cancelar-union').onclick = cancelarUnion;
+function pintarDecisiones() {
+  for (const f of figuras) {
+    const b = f.querySelector('button.separar');
+    if (!b) continue;
+    const si = Boolean(separacion(f));
+    f.classList.toggle('separada', si);
+    b.textContent = si ? '✂ Deshacer (separada)' : '✂ No es del grupo';
+  }
+  for (const t of document.querySelectorAll('section[data-seccion]')) {
+    const unidas = pendientes.decisiones.filter((d) => d.tipo === 'unir' && d.grupos.includes(t.dataset.grupo));
+    const nota = t.querySelector('.pendiente');
+    nota.hidden = !unidas.length;
+    nota.replaceChildren();
+    for (const d of unidas) {
+      const otro = document.querySelector('section[data-grupo="' + d.grupos.find((g) => g !== t.dataset.grupo) + '"] h3');
+      nota.append('🔗 Se unirá con «' + (otro ? otro.firstChild.textContent.trim() : 'otro grupo') + '» al reordenar ');
+      const x = document.createElement('button');
+      x.type = 'button';
+      x.textContent = 'Deshacer';
+      x.onclick = () => { pendientes.decisiones.splice(pendientes.decisiones.indexOf(d), 1); guardarPendientes(); pintarDecisiones(); };
+      nota.append(x, document.createElement('br'));
+    }
+  }
+  const lista = document.getElementById('lista-decisiones');
+  lista.replaceChildren(...GUARDADAS_D.map((d) => {
+    const li = document.createElement('li');
+    const olvidar = pendientes.olvidar.includes(d.id);
+    li.append(d.tipo === 'separar'
+      ? '✂ ' + d.foto + ' separada de su ' + NOMBRE_SECCION[d.seccion] + ' (' + d.fotos.length + ' fotos) '
+      : '🔗 ' + d.fotos.length + ' fotos unidas en una ' + NOMBRE_SECCION[d.seccion] + ' ');
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.textContent = olvidar ? 'No olvidar' : 'Olvidar';
+    x.onclick = () => {
+      if (olvidar) pendientes.olvidar.splice(pendientes.olvidar.indexOf(d.id), 1);
+      else pendientes.olvidar.push(d.id);
+      guardarPendientes();
+      pintarDecisiones();
+    };
+    li.append(x);
+    if (olvidar) li.append(' ', Object.assign(document.createElement('small'), { textContent: 'se olvidará al guardar' }));
+    return li;
+  }));
+  const n = pendientes.decisiones.length + pendientes.olvidar.length;
+  document.getElementById('resumen-decisiones').textContent = n ? n + (n === 1 ? ' decisión pendiente de guardar' : ' decisiones pendientes de guardar') : '';
+  document.getElementById('guardar-decisiones').hidden = !n;
+}
+let nombreDecisiones = '';
+document.getElementById('guardar-decisiones').onclick = () => {
+  const t = new Date(), d = (x) => String(x).padStart(2, '0');
+  nombreDecisiones = 'decisiones-grupos-' + t.getFullYear() + d(t.getMonth() + 1) + d(t.getDate()) + '-' + d(t.getHours()) + d(t.getMinutes()) + d(t.getSeconds()) + '.json';
+  const n = pendientes.decisiones.length + pendientes.olvidar.length;
+  document.getElementById('n-decisiones').textContent = n + (n === 1 ? ' decisión' : ' decisiones');
+  document.getElementById('nombre-decisiones').textContent = nombreDecisiones;
+  document.getElementById('comando-decisiones').textContent = 'npm run guardar-decisiones -- --datos "$((New-Object -ComObject Shell.Application).NameSpace(' + "'shell:Downloads'" + ').Self.Path)\\\\' + nombreDecisiones + '"';
+  document.getElementById('orden-decisiones').style.display = 'block';
+};
+document.getElementById('descargar-decisiones').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({ tipo: 'decisiones-grupos', version: 1, origen: ORIGEN, exportado: new Date().toISOString(),
+    decisiones: pendientes.decisiones, olvidar: pendientes.olvidar }, null, 2)], { type: 'application/json' }));
+  a.download = nombreDecisiones;
+  a.click();
+};
+document.getElementById('copiar-decisiones').onclick = () =>
+  navigator.clipboard.writeText(document.getElementById('comando-decisiones').textContent + '\\n' + 'npm run actualizar-fotos').catch(() => {});
+document.getElementById('cerrar-decisiones').onclick = () => (document.getElementById('orden-decisiones').style.display = 'none');
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (unirDesde) cancelarUnion();
+  document.getElementById('orden-decisiones').style.display = 'none';
+});
+pintarDecisiones();
 refrescar();
 </script>
 </body>

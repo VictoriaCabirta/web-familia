@@ -13,6 +13,10 @@
     "ordenar-fotos": "node --permission --allow-addons --allow-fs-read=* --allow-fs-write=./privado --import ./scripts/sin-red.ts scripts/ordenar-fotos.ts",
     "analizar-fotos": "node --import ./scripts/sin-red.ts scripts/analizar-fotos.ts",
     "revisar-fotos": "node --permission --allow-addons --allow-fs-read=* --allow-fs-write=./privado --import ./scripts/sin-red.ts scripts/revisar-fotos.ts",
+    "ver-calendario": "node --permission --allow-addons --allow-fs-read=* --allow-fs-write=./privado --import ./scripts/sin-red.ts scripts/ver-calendario.ts",
+    "escribir-en-fotos": "node --permission --allow-addons --allow-fs-read=* --allow-fs-write=./privado --import ./scripts/sin-red.ts scripts/escribir-en-fotos.ts",
+    "guardar-decisiones": "node --permission --allow-fs-read=* --allow-fs-write=./privado --import ./scripts/sin-red.ts scripts/guardar-decisiones.ts",
+    "actualizar-fotos": "npm run ordenar-fotos && npm run revisar-fotos && npm run ver-calendario",
     "descargar-modelo": "node scripts/descargar-modelo.ts"
   },
   "devDependencies": {
