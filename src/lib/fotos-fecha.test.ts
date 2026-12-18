@@ -3,6 +3,7 @@ import {
   agruparPorDia,
   buscarJsonTakeout,
   elegirFecha,
+  fechaCorregida,
   fechaDeExif,
   fechaDeNombre,
   fechaDeTakeout,
@@ -118,5 +119,18 @@ describe('agruparPorDia', () => {
     expect(c.desde).toBe('1995-08-15');
     expect([...c.dias.keys()]).toEqual(['1995-08-15', '2010-07-04']);
     expect(c.fueraDeRango.map((f) => f.ruta)).toEqual(['futura.jpg']);
+  });
+});
+
+describe('fechaCorregida', () => {
+  it('lee la fecha corregida a mano y manda sobre la del EXIF', () => {
+    const c = fechaCorregida('2009-12-24T21:30:05');
+    expect(c).toEqual({ dia: '2009-12-24', hora: '21:30:05', origen: 'corregida' });
+    expect(elegirFecha(fechaDeExif('2007:01:01 00:00:12'), c)).toBe(c);
+  });
+  it('descarta lo que no es una fecha corregida válida', () => {
+    expect(fechaCorregida(undefined)).toBeNull();
+    expect(fechaCorregida('2009-02-30T10:00:00')).toBeNull();
+    expect(fechaCorregida('ayer')).toBeNull();
   });
 });

@@ -7,7 +7,8 @@
 //   3. El nombre del fichero (IMG_20190512_..., PXL_..., WhatsApp Image 2026-10-14 at ...).
 // La fecha de modificación del fichero no se usa: en una exportación es la de la descarga.
 
-export type OrigenFecha = 'exif' | 'video' | 'takeout' | 'nombre';
+/** «corregida»: la puso a mano quien revisa las fotos (página del calendario); manda sobre todas. */
+export type OrigenFecha = 'corregida' | 'exif' | 'video' | 'takeout' | 'nombre';
 
 export interface FechaFoto {
   /** Día en formato AAAA-MM-DD. */
@@ -104,9 +105,9 @@ export function instanteLocal(f: FechaFoto): number | null {
   return Date.UTC(a, m - 1, d, h, mi, s) + (f.milis ?? 0);
 }
 
-/** Primera fecha disponible, en el orden de fiabilidad: EXIF o vídeo, Takeout, nombre. */
+/** Primera fecha disponible, en el orden de fiabilidad: corregida a mano, EXIF o vídeo, Takeout, nombre. */
 export function elegirFecha(...candidatas: (FechaFoto | null)[]): FechaFoto | null {
-  const orden: OrigenFecha[] = ['exif', 'video', 'takeout', 'nombre'];
+  const orden: OrigenFecha[] = ['corregida', 'exif', 'video', 'takeout', 'nombre'];
   for (const origen of orden) {
     const f = candidatas.find((c) => c?.origen === origen);
     if (f) return f;
@@ -184,4 +185,11 @@ export function agruparPorDia(fotos: readonly FotoFechada[], hoy: string, años?
     else dias.set(f.dia, [f]);
   }
   return { desde, hasta: hoy, dias, fueraDeRango };
+}
+
+/** Fecha corregida a mano («AAAA-MM-DDTHH:MM:SS»), o null si no tiene ese formato o no es una fecha real. */
+export function fechaCorregida(valor: unknown): FechaFoto | null {
+  if (typeof valor !== 'string') return null;
+  const f = fechaDeExif(valor.replace('T', ' '));
+  return f && { ...f, origen: 'corregida' };
 }

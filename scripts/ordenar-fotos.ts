@@ -7,7 +7,8 @@
 //   npm run ordenar-fotos
 //   npm run ordenar-fotos -- --zona Europe/Madrid --rafaga 10 --parecidas 10
 //   npm run ordenar-fotos -- --años 15   (opcional: solo hasta hace 15 años)
-//   npm run ordenar-fotos -- --origen "privado/fotos/Fotos y videos"   (otra carpeta, relativa al proyecto)
+//   npm run ordenar-fotos -- --origen "privado/fotos/Fotos y videos"   (otra carpeta, relativa al proyecto;
+//                                                                     sin --origen, la de la última vez)
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, open, readdir, readFile, stat, writeFile } from 'node:fs/promises';
@@ -20,6 +21,7 @@ import {
   agruparPorDia,
   buscarJsonTakeout,
   elegirFecha,
+  fechaCorregida,
   fechaDeExif,
   fechaDeInstante,
   fechaDeNombre,
@@ -32,15 +34,37 @@ import {
   agruparParecidasPorHuella,
   agruparRafagas,
   agruparRepetidas,
+  aplicarDecisiones,
+  colorDeMiniatura,
+  type Decision,
+  Decisiones,
   dhashDeGrises,
+  diferenciaColor,
+  distancia,
   diferenciaMiniaturas,
   paresCandidatos,
   type Huella,
 } from '../src/lib/repetidas.ts';
+import { camaraDe, type Lugar, lugarDeTakeout, lugarValido } from '../src/lib/senales-fotos.ts';
 import { instanteDeVideo } from '../src/lib/video-fecha.ts';
 
 const EXTENSIONES = /\.(jpe?g|png|webp|gif|heic|heif|mp4|mov|m4v|3gp|avi)$/i;
 const VIDEOS = /\.(mp4|mov|m4v|3gp|avi)$/i;
+
+// Opciones válidas. Cualquier otra cosa (p. ej. «-origin» en vez de «--origen») es un error:
+// si se ignorase, el script trabajaría con la carpeta por defecto sin que nadie se diera cuenta.
+const OPCIONES = ['origen', 'años', 'zona', 'rafaga', 'rafaga-bits', 'rafaga-color', 'parecidas', 'color'];
+{
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i += 2) {
+    const nombre = args[i].startsWith('--') ? args[i].slice(2) : null;
+    if (!nombre || !OPCIONES.includes(nombre) || args[i + 1] === undefined || args[i + 1].startsWith('--')) {
+      console.error(`✗ Opción no válida: «${args[i]}». Las opciones son: ${OPCIONES.map((o) => `--${o} <valor>`).join(', ')}.`);
+      console.error('  Ejemplo: npm run ordenar-fotos -- --origen "privado/fotos/Fotos y videos"');
+      process.exit(1);
+    }
+  }
+}
 
 function opcion(nombre: string, porDefecto: string): string {
   const i = process.argv.indexOf(`--${nombre}`);
@@ -51,9 +75,18 @@ const años = opcion('años', '') ? Number(opcion('años', '')) : undefined;
 const zona = opcion('zona', 'Europe/Madrid');
 const segundosRafaga = Number(opcion('rafaga', '10'));
 const bitsParecidas = Number(opcion('parecidas', '10'));
+// Calibrado con las fotos de la familia (solo con totales, el 18-dic-2026): dos fotos al azar
+// están a unos 32 bits de dHash y 65 de color (mediana), y el 90 % a más de 26 bits y 46 de color.
+// Ráfaga: se corta entre dos fotos seguidas que parecen tan distintas como dos al azar.
+const bitsRafaga = Number(opcion('rafaga-bits', '26'));
+const colorRafaga = Number(opcion('rafaga-color', '40'));
+// Parecidas: además del dHash, colores parecidos (antes juntaba escenas con la misma luz y otros colores).
+const colorParecidas = Number(opcion('color', '35'));
 const raiz = fileURLToPath(new URL('../', import.meta.url));
-const origen = join(raiz, opcion('origen', 'privado/google-fotos'));
 const destino = join(raiz, 'privado', 'calendario-fotos.json');
+// Sin --origen, la carpeta de la última vez (o privado/google-fotos/ la primera).
+const anterior: string | undefined = await readFile(destino, 'utf8').then((t) => JSON.parse(t).origen, () => undefined);
+const origen = process.argv.includes('--origen') ? join(raiz, opcion('origen', '')) : (anterior ?? join(raiz, 'privado', 'google-fotos'));
 const ficheroCache = join(raiz, 'privado', 'cache-fotos', 'huellas.json');
 
 async function listar(carpeta: string): Promise<string[]> {
@@ -65,15 +98,27 @@ async function listar(carpeta: string): Promise<string[]> {
   return entradas.filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
 }
 
-async function leerExif(ruta: string): Promise<FechaFoto | null> {
+interface DatosExif {
+  fecha: FechaFoto | null;
+  /** Cámara que hizo la foto (para analizar-fotos). */
+  camara: string | null;
+  /** Lugar (GPS) de la foto (para analizar-fotos). */
+  lugar: Lugar | null;
+}
+
+async function leerExif(ruta: string): Promise<DatosExif> {
   try {
     const t = await exifr.parse(ruta, {
-      pick: ['DateTimeOriginal', 'CreateDate', 'SubSecTimeOriginal'],
+      pick: ['DateTimeOriginal', 'CreateDate', 'SubSecTimeOriginal', 'Make', 'Model', 'GPSLatitude', 'GPSLatitudeRef', 'GPSLongitude', 'GPSLongitudeRef'],
       reviveValues: false,
     });
-    return fechaDeExif(t?.DateTimeOriginal, t?.SubSecTimeOriginal) ?? fechaDeExif(t?.CreateDate);
+    return {
+      fecha: fechaDeExif(t?.DateTimeOriginal, t?.SubSecTimeOriginal) ?? fechaDeExif(t?.CreateDate),
+      camara: camaraDe(t?.Make, t?.Model),
+      lugar: lugarValido(t?.latitude, t?.longitude),
+    };
   } catch {
-    return null; // imagen sin EXIF o formato que exifr no entiende
+    return { fecha: null, camara: null, lugar: null }; // imagen sin EXIF o formato que exifr no entiende
   }
 }
 
@@ -94,15 +139,21 @@ async function leerFechaVideo(ruta: string): Promise<FechaFoto | null> {
   }
 }
 
-async function leerTakeout(ruta: string, jsonsDeCarpeta: string[]): Promise<FechaFoto | null> {
+async function leerTakeout(ruta: string, jsonsDeCarpeta: string[]): Promise<{ fecha: FechaFoto | null; lugar: Lugar | null }> {
   const json = buscarJsonTakeout(basename(ruta), jsonsDeCarpeta);
-  if (!json) return null;
+  if (!json) return { fecha: null, lugar: null };
   try {
-    return fechaDeTakeout(JSON.parse(await readFile(join(dirname(ruta), json), 'utf8')), zona);
+    const datos = JSON.parse(await readFile(join(dirname(ruta), json), 'utf8'));
+    return { fecha: fechaDeTakeout(datos, zona), lugar: lugarDeTakeout(datos) };
   } catch {
-    return null;
+    return { fecha: null, lugar: null };
   }
 }
+
+// Fechas corregidas a mano desde la página del calendario (las escribe escribir-en-fotos).
+const corregidas: Record<string, string> = await readFile(join(raiz, 'privado', 'fechas-corregidas.json'), 'utf8')
+  .then((t) => JSON.parse(t))
+  .then((d) => (d.origen === origen ? d.fechas : {}), () => ({}));
 
 const ficheros = await listar(origen);
 const jsonsPorCarpeta = new Map<string, string[]>();
@@ -119,6 +170,8 @@ interface EnCache {
   tamaño: number;
   fecha: number;
   dhash: string | null;
+  /** Huella de color (8×8 RGB en base64); null si no se pudo leer la imagen. */
+  color?: string | null;
   pixeles: number;
   sha?: string;
 }
@@ -126,14 +179,15 @@ const cache: Record<string, EnCache> = await readFile(ficheroCache, 'utf8')
   .then((t) => JSON.parse(t))
   .catch(() => ({}));
 
-async function huellaVisual(ruta: string): Promise<{ dhash: string | null; pixeles: number }> {
+async function huellaVisual(ruta: string): Promise<{ dhash: string | null; color: string | null; pixeles: number }> {
   try {
     const imagen = sharp(ruta).rotate();
     const { width = 0, height = 0 } = await imagen.metadata();
-    const gris = await imagen.greyscale().resize(9, 8, { fit: 'fill' }).raw().toBuffer();
-    return { dhash: dhashDeGrises(gris), pixeles: width * height };
+    const gris = await imagen.clone().greyscale().resize(9, 8, { fit: 'fill' }).raw().toBuffer();
+    const rgb = await imagen.clone().resize(8, 8, { fit: 'fill' }).removeAlpha().toColourspace('srgb').raw().toBuffer();
+    return { dhash: dhashDeGrises(gris), color: colorDeMiniatura(rgb), pixeles: width * height };
   } catch {
-    return { dhash: null, pixeles: 0 }; // p. ej. HEIC, que sharp no siempre abre
+    return { dhash: null, color: null, pixeles: 0 }; // p. ej. HEIC, que sharp no siempre abre
   }
 }
 
@@ -154,25 +208,31 @@ interface Fichero {
   video: boolean;
   fecha: FechaFoto | null;
   cache: EnCache;
+  camara: string | null;
+  lugar: Lugar | null;
 }
 
 const imagenes = ficheros.filter((f) => EXTENSIONES.test(f));
 const lista: Fichero[] = [];
 for (const [n, ruta] of imagenes.entries()) {
   const video = VIDEOS.test(ruta);
+  const exif = video ? { fecha: await leerFechaVideo(ruta), camara: null, lugar: null } : await leerExif(ruta);
+  const takeout = await leerTakeout(ruta, jsonsPorCarpeta.get(dirname(ruta)) ?? []);
   const fecha = elegirFecha(
-    video ? await leerFechaVideo(ruta) : await leerExif(ruta),
-    await leerTakeout(ruta, jsonsPorCarpeta.get(dirname(ruta)) ?? []),
+    fechaCorregida(corregidas[relative(origen, ruta).replaceAll('\\', '/')]),
+    exif.fecha,
+    takeout.fecha,
     fechaDeNombre(basename(ruta)),
   );
   const rel = relative(origen, ruta).replaceAll('\\', '/');
   const s = await stat(ruta);
   let c = cache[rel];
-  if (!c || c.tamaño !== s.size || c.fecha !== s.mtimeMs) {
-    const visual = video ? { dhash: null, pixeles: 0 } : await huellaVisual(ruta);
+  // La huella de color se añadió después: las fotos que no la tienen se vuelven a leer una vez.
+  if (!c || c.tamaño !== s.size || c.fecha !== s.mtimeMs || (!video && c.color === undefined)) {
+    const visual = video ? { dhash: null, color: null, pixeles: 0 } : await huellaVisual(ruta);
     c = cache[rel] = { tamaño: s.size, fecha: s.mtimeMs, ...visual };
   }
-  lista.push({ ruta: rel, video, fecha, cache: c });
+  lista.push({ ruta: rel, video, fecha, cache: c, camara: exif.camara, lugar: exif.lugar ?? takeout.lugar });
   if ((n + 1) % 500 === 0) console.log(`  ${n + 1}/${imagenes.length}...`);
 }
 
@@ -194,7 +254,7 @@ const huellas: Huella[] = lista.map((f) => ({
   dhash: f.cache.dhash,
   instanteCamara: f.fecha?.origen === 'exif' ? instanteLocal(f.fecha) : null,
 }));
-const PRIORIDAD_ORIGEN = { exif: 0, video: 0, takeout: 1, nombre: 2 } as const;
+const PRIORIDAD_ORIGEN = { corregida: 0, exif: 0, video: 0, takeout: 1, nombre: 2 } as const;
 const prioridad = (f: Fichero) => (f.fecha ? PRIORIDAD_ORIGEN[f.fecha.origen] : 3);
 
 /** La copia que se queda: más resolución, mejor fecha, la editada, la de ruta más corta. */
@@ -244,12 +304,42 @@ const unicas = lista.filter((f) => !esCopia.has(f));
 
 // ── 3. Ráfagas y parecidas (entre las que no son copias) ────────────────────
 
+// Decisiones de quien revisa (página revisar-fotos → npm run guardar-decisiones): mandan sobre las reglas.
+const decisionesGuardadas: { origen?: string; decisiones?: (Decision & { seccion: string })[] } = await readFile(
+  join(raiz, 'privado', 'decisiones-grupos.json'),
+  'utf8',
+).then((t) => JSON.parse(t), () => ({}));
+const deSeccion = (s: string) =>
+  new Decisiones(decisionesGuardadas.origen === origen ? (decisionesGuardadas.decisiones ?? []).filter((d) => d.seccion === s) : []);
+const decisionesRafagas = deSeccion('rafagas');
+const decisionesParecidas = deSeccion('parecidas');
+const porRutaUnica = new Map(unicas.map((f) => [f.ruta, f]));
+
+/** ¿Parecen la misma escena? Sin huella (vídeos, HEIC) no se puede saber: se da por buena. */
+const mismaEscena = (a: Fichero, b: Fichero) =>
+  !a.cache.dhash || !b.cache.dhash || !a.cache.color || !b.cache.color ||
+  distancia(a.cache.dhash, b.cache.dhash) <= bitsRafaga || diferenciaColor(a.cache.color, b.cache.color) <= colorRafaga;
+// Solo la hora de la cámara sirve para ráfagas: la de Takeout o la del nombre suele ser la de
+// subida o recepción, y junta fotos distintas que llegaron a la vez.
+const HORA_DE_CAMARA = new Set(['exif', 'video', 'corregida']);
+
 const rafagaDe = new Map<Fichero, number>();
-const rafagas = agruparRafagas(
-  unicas.map((f) => (f.fecha ? instanteLocal(f.fecha) : null)),
-  segundosRafaga,
-).map((indices, n) => {
-  const fotos = indices.map((i) => unicas[i]);
+const rafagas = aplicarDecisiones(
+  agruparRafagas(
+    unicas.map((f) => (f.fecha && HORA_DE_CAMARA.has(f.fecha.origen) ? instanteLocal(f.fecha) : null)),
+    segundosRafaga,
+    (a, b) => mismaEscena(unicas[a], unicas[b]),
+  ).map((indices) => indices.map((i) => unicas[i].ruta)),
+  decisionesRafagas,
+)
+  .map((rutas) =>
+    rutas
+      .map((r) => porRutaUnica.get(r)!)
+      .filter(Boolean)
+      .sort((a, b) => (a.fecha ? instanteLocal(a.fecha) ?? 0 : 0) - (b.fecha ? instanteLocal(b.fecha) ?? 0 : 0)),
+  )
+  .filter((fotos) => fotos.length > 1 && fotos[0].fecha)
+  .map((fotos, n) => {
   fotos.forEach((f) => rafagaDe.set(f, n));
   return {
     dia: fotos[0].fecha!.dia,
@@ -264,15 +354,25 @@ const parecidaDe = new Map<Fichero, number>();
 const cronologicas = [...unicas].sort(
   (a, b) => (a.fecha ? instanteLocal(a.fecha) ?? 0 : Infinity) - (b.fecha ? instanteLocal(b.fecha) ?? 0 : Infinity),
 );
-const parecidas = agruparParecidasPorHuella(
-  cronologicas.map((f) => f.cache.dhash),
-  {
-    hasta: bitsParecidas,
-    separar: (i, j) =>
-      rafagaDe.has(cronologicas[i]) && rafagaDe.get(cronologicas[i]) === rafagaDe.get(cronologicas[j]),
-  },
-).map((indices, n) => {
-  const fotos = indices.map((i) => cronologicas[i]).sort((a, b) => (a.fecha?.dia ?? '~').localeCompare(b.fecha?.dia ?? '~'));
+const parecidas = aplicarDecisiones(
+  agruparParecidasPorHuella(
+    cronologicas.map((f) => f.cache.dhash),
+    {
+      hasta: bitsParecidas,
+      separar: (i, j) => {
+        const [a, b] = [cronologicas[i], cronologicas[j]];
+        if (rafagaDe.has(a) && rafagaDe.get(a) === rafagaDe.get(b)) return true; // ya van juntas en su ráfaga
+        if (a.cache.color && b.cache.color && diferenciaColor(a.cache.color, b.cache.color) > colorParecidas) return true;
+        return decisionesParecidas.separadas(a.ruta, b.ruta);
+      },
+    },
+  ).map((indices) => indices.map((i) => cronologicas[i].ruta)),
+  decisionesParecidas,
+).map((rutas, n) => {
+  const fotos = rutas
+    .map((r) => porRutaUnica.get(r)!)
+    .filter(Boolean)
+    .sort((a, b) => (a.fecha?.dia ?? '~').localeCompare(b.fecha?.dia ?? '~'));
   fotos.forEach((f) => parecidaDe.set(f, n));
   return fotos.map((f) => f.ruta);
 });
@@ -309,6 +409,9 @@ await writeFile(
               copias: copiasDe.get(f)?.length || undefined,
               rafaga: rafagaDe.get(f),
               parecidas: parecidaDe.get(f),
+              // Para analizar-fotos (no se usan para ordenar):
+              camara: f.camara ?? undefined,
+              lugar: f.lugar ?? undefined,
             };
           }),
         ]),
@@ -325,7 +428,7 @@ await writeFile(
 );
 
 // Resumen
-const porOrigen = { exif: 0, video: 0, takeout: 0, nombre: 0 };
+const porOrigen = { corregida: 0, exif: 0, video: 0, takeout: 0, nombre: 0 };
 for (const f of fechadas) porOrigen[f.origen]++;
 const porAño = new Map<string, number>();
 for (const [dia, fotos] of calendario.dias) porAño.set(dia.slice(0, 4), (porAño.get(dia.slice(0, 4)) ?? 0) + fotos.length);
@@ -335,8 +438,9 @@ const nCopias = repetidas.reduce((n, r) => n + r.copias.length, 0);
 console.log(`${imagenes.length - nVideos} fotos y ${nVideos} vídeos en ${relative(raiz, origen)}/`);
 console.log(`  repetidas: ${nCopias} copias de ${repetidas.length} fotos (no salen en el calendario)`);
 console.log(`  ráfagas: ${rafagas.length} · grupos de parecidas: ${parecidas.length}`);
-console.log(`  fecha por EXIF: ${porOrigen.exif} · por el vídeo: ${porOrigen.video} · por Takeout: ${porOrigen.takeout} · por nombre: ${porOrigen.nombre}`);
+console.log(`  fecha corregida a mano: ${porOrigen.corregida} · por EXIF: ${porOrigen.exif} · por el vídeo: ${porOrigen.video} · por Takeout: ${porOrigen.takeout} · por nombre: ${porOrigen.nombre}`);
 console.log(`  sin fecha: ${sinFecha.length} · fuera de rango: ${calendario.fueraDeRango.length}`);
+console.log(`  con cámara conocida: ${unicas.filter((f) => f.camara).length} · con lugar (GPS): ${unicas.filter((f) => f.lugar).length}`);
 console.log(`Calendario del ${calendario.desde} al ${calendario.hasta}: ${calendario.dias.size} días con fotos`);
 for (const [año, n] of [...porAño].sort()) console.log(`  ${año}: ${n}`);
 console.log(`→ ${relative(raiz, destino)}`);
