@@ -26,7 +26,19 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { CATEGORIAS } from '../src/lib/categorias-fotos.ts';
-import { acierto, agruparConModelo, entrenar, type Ejemplo, type Par, PESOS_INICIALES, probabilidad } from '../src/lib/ia-grupos.ts';
+import {
+  acierto,
+  aciertoValidado,
+  agruparConModelo,
+  entrenar,
+  type Ejemplo,
+  type Par,
+  PESOS_INICIALES,
+  probabilidad,
+  SEÑALES,
+  SEÑALES_BASICAS,
+} from '../src/lib/ia-grupos.ts';
+import { albumDe, distanciaKm, type Lugar } from '../src/lib/senales-fotos.ts';
 import { aplicarDecisiones, type Decision, Decisiones, diferenciaColor, distancia } from '../src/lib/repetidas.ts';
 import { clasificar, coseno, media, normalizar, parecidoAReferencias, type Vector } from '../src/lib/similitud.ts';
 
@@ -75,9 +87,10 @@ QUÉ HACE CON LAS FOTOS
   - Clasifica las fotos (paisaje, perro, grupo de gente…) y busca lo que pongas en
     privado/referencias/<nombre>/.
   - Agrupa las fotos que son del mismo «grupo», combinando el vector con las huellas de
-    luz y color y con la fecha.
+    luz y color, la fecha, la cámara, el lugar (GPS) y el álbum. Estos datos los leyó
+    antes ordenar-fotos, sin IA.
   - APRENDE de tus decisiones en la página de revisar («No es del grupo», «Unir con…»):
-    ajusta 5 pesos que guarda en privado/ia/ajuste-grupos.json.
+    ajusta 9 pesos que guarda en privado/ia/ajuste-grupos.json.
   - Resultado: privado/grupos-fotos.json; la página de revisar lo enseña como «Parecidas (IA)».
 
 LO APRENDIDO ES SOLO PARA ESTA IA LOCAL
@@ -143,7 +156,7 @@ env.allowRemoteModels = false;
 
 interface Calendario {
   origen: string;
-  dias: Record<string, { ruta: string; hora: string | null }[]>;
+  dias: Record<string, { ruta: string; hora: string | null; origen?: string; camara?: string; lugar?: Lugar }[]>;
   sinFecha: string[];
 }
 const calendario: Calendario = await readFile(ficheroCalendario, 'utf8')
@@ -157,9 +170,11 @@ const entradas = [
   ...Object.keys(calendario.dias)
     .sort()
     .flatMap((dia) =>
-      [...calendario.dias[dia]].sort((a, b) => (a.hora ?? '').localeCompare(b.hora ?? '')).map((f) => ({ ruta: f.ruta, dia, hora: f.hora })),
+      [...calendario.dias[dia]]
+        .sort((a, b) => (a.hora ?? '').localeCompare(b.hora ?? ''))
+        .map((f) => ({ ruta: f.ruta, dia: dia as string | null, hora: f.hora, origen: f.origen, camara: f.camara, lugar: f.lugar })),
     ),
-  ...calendario.sinFecha.map((ruta) => ({ ruta, dia: null as string | null, hora: null as string | null })),
+  ...calendario.sinFecha.map((ruta) => ({ ruta, dia: null as string | null, hora: null as string | null, origen: undefined, camara: undefined, lugar: undefined })),
 ];
 
 // ── 3. Imagen → vector ───────────────────────────────────────────────────────
@@ -296,19 +311,31 @@ const huellas: Record<string, { dhash: string | null; color?: string | null }> =
   join(privado, 'cache-fotos', 'huellas.json'),
   'utf8',
 ).then(JSON.parse, () => ({}));
+// Solo la hora de la cámara dice cuánto tiempo pasó entre dos fotos: la de Takeout o la del
+// nombre suele ser la de subida. Con esas, solo se mira si son del mismo día.
+const HORA_DE_CAMARA = new Set(['exif', 'video', 'corregida']);
 const instante = new Map(
-  entradas.filter((e) => e.dia).map((e) => [e.ruta, Date.parse(`${e.dia}T${e.hora ?? '12:00:00'}Z`)]),
+  entradas
+    .filter((e) => e.dia && e.hora && HORA_DE_CAMARA.has(e.origen ?? ''))
+    .map((e) => [e.ruta, Date.parse(`${e.dia}T${e.hora}Z`)]),
 );
+const datosFoto = new Map(entradas.map((e) => [e.ruta, { dia: e.dia, camara: e.camara ?? null, lugar: e.lugar ?? null, album: albumDe(e.ruta) }]));
 function datosPar(a: string, b: string): Par {
   const ha = huellas[a];
   const hb = huellas[b];
   const ta = instante.get(a);
   const tb = instante.get(b);
+  const da = datosFoto.get(a);
+  const db = datosFoto.get(b);
   return {
     coseno: coseno(vectores.get(a)!, vectores.get(b)!),
     bits: ha?.dhash && hb?.dhash ? distancia(ha.dhash, hb.dhash) : null,
     color: ha?.color && hb?.color ? diferenciaColor(ha.color, hb.color) : null,
     horas: ta !== undefined && tb !== undefined ? (tb - ta) / 3_600_000 : null,
+    mismaCamara: da?.camara && db?.camara ? da.camara === db.camara : null,
+    km: da?.lugar && db?.lugar ? distanciaKm(da.lugar, db.lugar) : null,
+    mismoAlbum: da?.album && db?.album ? da.album === db.album : null,
+    mismoDia: da?.dia && db?.dia ? da.dia === db.dia : null,
   };
 }
 
@@ -316,25 +343,41 @@ const todasDecisiones: (Decision & { seccion: string })[] = await readFile(join(
   .then((t) => JSON.parse(t))
   .then((d) => (d.origen === origen ? d.decisiones : []), () => []);
 const ejemplos: Ejemplo[] = [];
-for (const d of todasDecisiones) {
+const decisionDe: number[] = []; // de qué decisión sale cada ejemplo (para la validación cruzada)
+for (const [n, d] of todasDecisiones.entries()) {
   const conVector = d.fotos.filter((r) => vectores.has(r));
+  const añadir = (a: string, b: string, juntas: boolean) => {
+    ejemplos.push({ par: datosPar(a, b), juntas });
+    decisionDe.push(n);
+  };
   if (d.tipo === 'separar' && d.foto && vectores.has(d.foto)) {
-    for (const o of conVector) if (o !== d.foto) ejemplos.push({ par: datosPar(d.foto, o), juntas: false });
+    for (const o of conVector) if (o !== d.foto) añadir(d.foto, o, false);
   }
   if (d.tipo === 'unir') {
-    for (let i = 0; i < conVector.length; i++)
-      for (let j = i + 1; j < conVector.length; j++) ejemplos.push({ par: datosPar(conVector[i], conVector[j]), juntas: true });
+    for (let i = 0; i < conVector.length; i++) for (let j = i + 1; j < conVector.length; j++) añadir(conVector[i], conVector[j], true);
   }
 }
 // Con pocos ejemplos, el ajuste apenas se mueve de los pesos de partida.
-const pesos = entrenar(ejemplos, { regularizacion: 5 });
+const REGULARIZACION = 5;
+const pesos = entrenar(ejemplos, { regularizacion: REGULARIZACION });
+// La prueba de verdad: cuánto acierta con decisiones que no ha visto, solo con las señales de
+// antes (contenido, huellas, tiempo) y con todas (además cámara, lugar, álbum y día).
+const validado = {
+  basicas: aciertoValidado(ejemplos, decisionDe, { regularizacion: REGULARIZACION, activas: SEÑALES_BASICAS }),
+  todas: aciertoValidado(ejemplos, decisionDe, { regularizacion: REGULARIZACION }),
+};
+const conDato = (k: keyof Par) => ejemplos.filter((e) => e.par[k] != null).length;
 const ajuste = {
   modelo: MODELO,
   actualizado: new Date().toISOString(),
+  decisiones: new Set(decisionDe).size,
   ejemplos: ejemplos.length,
   juntas: ejemplos.filter((e) => e.juntas).length,
   aciertoAntes: acierto(PESOS_INICIALES, ejemplos),
   aciertoDespues: acierto(pesos, ejemplos),
+  aciertoValidado: validado,
+  paresConDato: { horaDeCamara: conDato('horas'), camara: conDato('mismaCamara'), lugar: conDato('km'), album: conDato('mismoAlbum'), dia: conDato('mismoDia') },
+  señales: SEÑALES,
   pesosIniciales: PESOS_INICIALES,
   pesos,
 };
@@ -388,7 +431,12 @@ await writeFile(
       origen,
       modelo: MODELO,
       umbrales: { categoria: UMBRAL_CATEGORIA, referencia: UMBRAL_REFERENCIA, grupo: UMBRAL_GRUPO },
-      ajuste: { ejemplos: ajuste.ejemplos, aciertoAntes: ajuste.aciertoAntes, aciertoDespues: ajuste.aciertoDespues },
+      ajuste: {
+        ejemplos: ajuste.ejemplos,
+        aciertoAntes: ajuste.aciertoAntes,
+        aciertoDespues: ajuste.aciertoDespues,
+        aciertoValidado: ajuste.aciertoValidado,
+      },
       categorias: porCategoria,
       referencias: porReferencia,
       parecidas: grupos.map((g) => g.map((ruta) => ({ ruta, dia: dia.get(ruta) ?? null }))),
@@ -412,5 +460,13 @@ console.log(
       ? `  Aún hay pocos ejemplos para aprender (${ejemplos.length} pares): el ajuste apenas cambia. Sigue usando «No es del grupo» y «Unir con…».`
       : '  Aún no hay decisiones de las que aprender: usa «No es del grupo» y «Unir con…» en la página de revisar.',
 );
+if (ejemplos.length >= 10) {
+  const v = (x: number | null) => (x === null ? '—' : pct(x));
+  console.log(`  Acierto con decisiones que no ha visto (la prueba que cuenta): solo señales de antes ${v(validado.basicas)} · con cámara, lugar, álbum y día ${v(validado.todas)}`);
+  const p = ajuste.paresConDato;
+  console.log(`  Pares con el dato: hora de cámara ${p.horaDeCamara} · cámara ${p.camara} · lugar ${p.lugar} · álbum ${p.album} · día ${p.dia} (de ${ejemplos.length})`);
+  console.log('  Lo que pesa cada señal (de partida → aprendido):');
+  for (const [k, nombre] of SEÑALES.entries()) if (k > 0) console.log(`    ${nombre}: ${PESOS_INICIALES[k]} → ${Math.round(pesos[k] * 100) / 100}`);
+}
 console.log(`  ${grupos.length} grupos de parecidas según la IA → ${relative(raiz, destino)}`);
 console.log('Para verlos: npm run revisar-fotos (sección «Parecidas (IA)») y recarga la página con F5.');

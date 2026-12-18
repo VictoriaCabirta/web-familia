@@ -112,7 +112,7 @@ function tarjeta(ruta: string, papel: 'queda' | 'copia' | 'normal', grupo: strin
   const etiqueta = papel === 'queda' ? '<b class="queda">se queda</b>' : papel === 'copia' ? '<b class="copia">copia</b>' : '';
   return `<figure data-grupo="${grupo}" data-ruta="${esc(abs)}" data-bytes="${h?.tamaño ?? 0}"${VIDEOS.test(ruta) ? ' data-video="1"' : ''}>
 <a href="${esc(pathToFileURL(abs).href)}" target="_blank" title="Ver en grande">${imagen}</a>
-<figcaption>${etiqueta}<div class="acciones"><label><input type="checkbox"${papel === 'copia' ? ' checked' : ''}> borrar</label><button type="button" class="guardar" title="Mantener esta foto y dejar de compararla con el resto del grupo">Guardar</button></div>
+<figcaption>${etiqueta}<div class="acciones"><label><input type="checkbox" class="borrar"${papel === 'copia' ? ' checked' : ''}> borrar</label><button type="button" class="guardar" title="Mantener esta foto y dejar de compararla con el resto del grupo">Guardar</button></div>
 <span>${esc(datos.join(' · '))}</span><small title="${esc(abs)}">${esc(ruta)}</small></figcaption></figure>`;
 }
 
@@ -163,9 +163,17 @@ const html = `<!DOCTYPE html>
     border: 1px solid #e2e0da; border-radius: 10px; box-shadow: 0 1px 3px #0000000d; }
   h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: #555; }
   .fila { display: flex; flex-wrap: wrap; gap: 8px; }
-  figure { margin: 0; width: 180px; background: #fafafa; border: 2px solid #ebe9e4; border-radius: 8px; overflow: hidden; }
+  figure { position: relative; margin: 0; width: 180px; background: #fafafa; border: 2px solid #ebe9e4; border-radius: 8px; overflow: hidden; }
   figure.marcada { border-color: #c0392b; background: #fdecea; } figure.marcada img { opacity: .5; }
   figure.guardada { border-color: #2e7d32; background: #edf7ee; }
+  /* Selección de varias fotos */
+  figure.sel { outline: 3px solid #2f5d8a; outline-offset: -1px; }
+  .casilla { position: absolute; top: 5px; left: 5px; background: #fffd; border-radius: 4px; padding: 1px 3px; line-height: 1; cursor: pointer; }
+  .casilla input { margin: 0; width: 16px; height: 16px; cursor: pointer; }
+  section .sel-todas { font-size: 12px; padding: 1px 7px; border: 1px solid #2f5d8a; border-radius: 5px; background: #fff; color: #2f5d8a; }
+  #pie-sel { flex-basis: 100%; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1px solid #e2e0da; }
+  #pie-sel button { padding: 4px 10px; }
+  #nota { position: fixed; left: 50%; bottom: 120px; transform: translateX(-50%); z-index: 9; max-width: min(700px, 90vw); padding: 10px 16px; background: #333; color: #fff; border-radius: 8px; box-shadow: 0 4px 20px #0005; }
   .acciones { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
   button.guardar { font-size: 12px; padding: 2px 8px; border: 1px solid #2e7d32; border-radius: 5px; background: #fff; color: #2e7d32; }
   button.guardar:hover { background: #edf7ee; }
@@ -233,7 +241,18 @@ ${gruposIaVivos.length ? `<details data-nombre="Parecidas (IA)"><summary><h2>Par
 <p>Separaciones y uniones que ya se aplican al ordenar. «Olvidar» la deshace la próxima vez que guardes las decisiones.</p></summary>
 <ul id="lista-decisiones"></ul></details>
 <div id="banda-union">Elige el grupo con el que unirlo: pulsa «Unir aquí» en otro grupo de la misma sección. <button id="cancelar-union">Cancelar (Esc)</button></div>
+<div id="nota" hidden></div>
 <footer>
+  <div id="pie-sel" hidden>
+    <b id="n-sel"></b>
+    <button type="button" data-accion="borrar" title="Marcar para borrar (las guardadas y las favoritas no)">Marcar para borrar</button>
+    <button type="button" data-accion="noborrar">Desmarcar</button>
+    <button type="button" data-accion="guardar" title="Mantenerlas y dejar de compararlas con su grupo">Guardar</button>
+    <button type="button" data-accion="devolver">Devolver al grupo</button>
+    <button type="button" data-accion="separar" title="Ráfagas y parecidas: las seleccionadas salen de su grupo al volver a ordenar">✂ No son de su grupo</button>
+    <button type="button" data-accion="unir" title="Ráfagas y parecidas: une los grupos de las seleccionadas (de la misma sección)">🔗 Unir sus grupos</button>
+    <button type="button" data-accion="limpiar" title="Quitar la selección (Esc)">Quitar la selección</button>
+  </div>
   <span id="resumen"></span><span id="aviso" class="aviso"></span>
   <button id="generar">Mandar las marcadas a la papelera…</button>
   <span id="resumen-decisiones"></span>
@@ -272,7 +291,7 @@ ${gruposIaVivos.length ? `<details data-nombre="Parecidas (IA)"><summary><h2>Par
     <label><input type="checkbox" id="v-borrar"> <span id="v-borrar-texto">borrar</span></label>
     <button id="v-guardar" type="button">Guardar</button>
     <a id="v-abrir" target="_blank">Abrir el original</a>
-    <span><kbd>←</kbd> <kbd>→</kbd> pasar · <kbd>B</kbd> marcar · <kbd>G</kbd> guardar · <kbd>Esc</kbd> cerrar</span>
+    <span><kbd>←</kbd> <kbd>→</kbd> pasar · <kbd>B</kbd> marcar · <kbd>G</kbd> guardar · <kbd>S</kbd> seleccionar · <kbd>Esc</kbd> cerrar</span>
   </div>
 </div>
 <script>
@@ -284,7 +303,7 @@ const figuras = [...document.querySelectorAll('figure')];
 const FAVORITAS = new Set(JSON.parse(localStorage.getItem('fotos:' + ${JSON.stringify(calendario.origen)} + ':favoritas') || '[]'));
 const esFavorita = (f) => FAVORITAS.has(f.dataset.ruta);
 for (const f of figuras) {
-  const c = f.querySelector('input');
+  const c = f.querySelector('input.borrar');
   if (f.dataset.ruta in guardado) c.checked = guardado[f.dataset.ruta];
   if (esFavorita(f)) {
     c.checked = false;
@@ -315,7 +334,7 @@ function insertarEnOrden(fila, f) {
   fila.insertBefore(f, siguiente || null);
 }
 function ponerGuardada(f, si) {
-  const casilla = f.querySelector('input');
+  const casilla = f.querySelector('input.borrar');
   if (si) {
     const destino = destinos.get(f._fila.closest('details'));
     let tarjeta = [...destino.querySelectorAll('section')].find((t) => t.dataset.grupo === f.dataset.grupo);
@@ -365,7 +384,7 @@ function marcadas() {
   // Las guardadas nunca: se ha decidido mantenerlas.
   const m = new Map();
   for (const f of figuras) {
-    if (f.querySelector('input').checked && !guardadas.has(f.dataset.ruta) && !esFavorita(f)) m.set(f.dataset.ruta, Number(f.dataset.bytes));
+    if (f.querySelector('input.borrar').checked && !guardadas.has(f.dataset.ruta) && !esFavorita(f)) m.set(f.dataset.ruta, Number(f.dataset.bytes));
   }
   return m;
 }
@@ -412,10 +431,10 @@ function mostrar() {
     if (sig && !sig.dataset.video) new Image().src = sig.querySelector('a').href;
   }
   const etiqueta = f.querySelector('figcaption b');
-  document.getElementById('v-pos').textContent = (posVisor + 1) + ' de ' + grupoVisor.length + (etiqueta ? ' · ' + etiqueta.textContent : '');
+  document.getElementById('v-pos').textContent = (posVisor + 1) + ' de ' + grupoVisor.length + (etiqueta ? ' · ' + etiqueta.textContent : '') + (seleccion.has(f) ? ' · seleccionada' : '');
   document.getElementById('v-datos').textContent = f.querySelector('figcaption span').textContent;
   document.getElementById('v-abrir').href = url;
-  const marcada = f.querySelector('input').checked;
+  const marcada = f.querySelector('input.borrar').checked;
   const esGuardada = f.classList.contains('guardada');
   document.getElementById('v-borrar').checked = marcada;
   document.getElementById('v-borrar').disabled = esGuardada || esFavorita(f);
@@ -454,7 +473,7 @@ function guardarEnVisor() {
 }
 function alternarMarca() {
   if (grupoVisor[posVisor].classList.contains('guardada') || esFavorita(grupoVisor[posVisor])) return;
-  const input = grupoVisor[posVisor].querySelector('input');
+  const input = grupoVisor[posVisor].querySelector('input.borrar');
   input.checked = !input.checked;
   input.dispatchEvent(new Event('change'));
   mostrar();
@@ -475,6 +494,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Escape') cerrarVisor();
   else if (e.key === 'b' || e.key === 'B') alternarMarca();
   else if (e.key === 'g' || e.key === 'G') guardarEnVisor();
+  else if (e.key === 's' || e.key === 'S') { alternarSeleccion(grupoVisor[posVisor], false); mostrar(); }
   else return;
   e.preventDefault();
 });
@@ -590,8 +610,11 @@ function pintarDecisiones() {
     nota.hidden = !unidas.length;
     nota.replaceChildren();
     for (const d of unidas) {
-      const otro = document.querySelector('section[data-grupo="' + d.grupos.find((g) => g !== t.dataset.grupo) + '"] h3');
-      nota.append('🔗 Se unirá con «' + (otro ? otro.firstChild.textContent.trim() : 'otro grupo') + '» al reordenar ');
+      const otros = d.grupos.filter((g) => g !== t.dataset.grupo).map((g) => {
+        const h = document.querySelector('section[data-seccion][data-grupo="' + g + '"] h3');
+        return '«' + (h ? h.firstChild.textContent.trim() : 'otro grupo') + '»';
+      });
+      nota.append('🔗 Se unirá con ' + otros.join(', ') + ' al reordenar ');
       const x = document.createElement('button');
       x.type = 'button';
       x.textContent = 'Deshacer';
@@ -645,8 +668,155 @@ document.getElementById('copiar-decisiones').onclick = () =>
 document.getElementById('cerrar-decisiones').onclick = () => (document.getElementById('orden-decisiones').style.display = 'none');
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
+  // Si la tecla ya cerró algo (el visor), no se quita además la selección.
+  const abierta = e.defaultPrevented || unirDesde || visor.classList.contains('abierto') || panel.style.display === 'block' || document.getElementById('orden-decisiones').style.display === 'block';
   if (unirDesde) cancelarUnion();
   document.getElementById('orden-decisiones').style.display = 'none';
+  if (!abierta && seleccion.size) limpiarSeleccion();
+});
+// ── Selección de varias fotos: casilla en cada miniatura (con Mayús, el tramo desde la anterior),
+// «Seleccionar todas» en cada grupo y una barra con lo que se puede hacer con todas a la vez.
+const seleccion = new Set();
+let ultimaSeleccion = null;
+const enOrden = () => [...document.querySelectorAll('figure')];
+function alternarSeleccion(f, tramo) {
+  if (tramo && ultimaSeleccion && ultimaSeleccion.isConnected) {
+    const todas = enOrden();
+    const a = todas.indexOf(ultimaSeleccion), b = todas.indexOf(f);
+    const valor = !seleccion.has(f) || seleccion.has(ultimaSeleccion);
+    for (let k = Math.min(a, b); k <= Math.max(a, b); k++) {
+      if (todas[k].closest('section.vacia, details.vacia')) continue;
+      valor ? seleccion.add(todas[k]) : seleccion.delete(todas[k]);
+    }
+  } else if (seleccion.has(f)) seleccion.delete(f);
+  else seleccion.add(f);
+  ultimaSeleccion = f;
+  pintarSeleccion();
+}
+function limpiarSeleccion() {
+  seleccion.clear();
+  pintarSeleccion();
+}
+function pintarSeleccion() {
+  for (const f of figuras) {
+    const si = seleccion.has(f);
+    f.classList.toggle('sel', si);
+    f.querySelector('.casilla input').checked = si;
+  }
+  const n = seleccion.size;
+  document.getElementById('pie-sel').hidden = !n;
+  document.getElementById('n-sel').textContent = n + (n === 1 ? ' seleccionada:' : ' seleccionadas:');
+  const conSeccion = [...seleccion].some((f) => SECCION[f.dataset.grupo[0]]);
+  for (const b of document.querySelectorAll('#pie-sel [data-accion="separar"], #pie-sel [data-accion="unir"]')) b.disabled = !conSeccion;
+}
+let temporizadorNota = 0;
+function nota(texto) {
+  const el = document.getElementById('nota');
+  el.textContent = texto;
+  el.hidden = false;
+  clearTimeout(temporizadorNota);
+  temporizadorNota = setTimeout(() => (el.hidden = true), 5000);
+}
+const fotos = (n) => n + (n === 1 ? ' foto' : ' fotos');
+for (const f of figuras) {
+  const casilla = document.createElement('label');
+  casilla.className = 'casilla';
+  casilla.title = 'Seleccionar (con Mayús, el tramo desde la anterior)';
+  const c = document.createElement('input');
+  c.type = 'checkbox';
+  c.onclick = (e) => { e.stopPropagation(); alternarSeleccion(f, e.shiftKey); };
+  casilla.append(c);
+  f.append(casilla);
+}
+for (const t of document.querySelectorAll('details[data-nombre] > .grupos > section')) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'sel-todas';
+  b.textContent = 'Seleccionar todas';
+  b.title = 'Seleccionar (o quitar) todas las fotos de este grupo';
+  b.onclick = () => {
+    const del = [...t.querySelectorAll('figure')];
+    const todas = del.every((f) => seleccion.has(f));
+    for (const f of del) todas ? seleccion.delete(f) : seleccion.add(f);
+    pintarSeleccion();
+  };
+  t.querySelector('h3').append(' ', b);
+}
+function marcarSeleccion(si) {
+  let saltadas = 0;
+  const rutas = new Set();
+  for (const f of seleccion) {
+    if (si && (guardadas.has(f.dataset.ruta) || esFavorita(f))) { saltadas++; continue; }
+    rutas.add(f.dataset.ruta);
+  }
+  for (const f of figuras) {
+    if (!rutas.has(f.dataset.ruta)) continue;
+    const c = f.querySelector('input.borrar');
+    if (c.disabled) continue;
+    c.checked = si;
+  }
+  for (const r of rutas) guardado[r] = si;
+  localStorage.setItem(CLAVE, JSON.stringify(guardado));
+  actualizar();
+  nota((si ? fotos(rutas.size) + ' marcadas para borrar' : fotos(rutas.size) + ' desmarcadas') +
+    (saltadas ? ' · ' + saltadas + ' guardadas o favoritas se quedan sin marcar' : '') + '.');
+}
+function guardarSeleccion(si) {
+  const rutas = new Set([...seleccion].map((f) => f.dataset.ruta).filter((r) => guardadas.has(r) !== si));
+  for (const r of rutas) guardar(r, si);
+  nota(rutas.size ? fotos(rutas.size) + (si ? ' guardadas.' : ' devueltas a su grupo.') : (si ? 'Ya estaban guardadas.' : 'Ninguna estaba guardada.'));
+}
+function separarSeleccion() {
+  const porGrupo = new Map();
+  for (const f of seleccion) if (SECCION[f.dataset.grupo[0]]) porGrupo.set(f.dataset.grupo, [...(porGrupo.get(f.dataset.grupo) || []), f]);
+  let hechas = 0, enteros = 0;
+  const repetidas = [...seleccion].filter((f) => !SECCION[f.dataset.grupo[0]]).length;
+  for (const [grupo, sel] of porGrupo) {
+    const resto = delGrupo(grupo).filter((x) => !sel.includes(x));
+    if (!resto.length) { enteros++; continue; } // todo el grupo: no hay de qué separarlas
+    for (const f of sel) {
+      const ya = separacion(f);
+      if (ya) pendientes.decisiones.splice(pendientes.decisiones.indexOf(ya), 1);
+      pendientes.decisiones.push({ id: nuevoId(), tipo: 'separar', seccion: SECCION[grupo[0]], grupo, fecha: new Date().toISOString(),
+        foto: relativa(f.dataset.ruta), fotos: resto.map((x) => relativa(x.dataset.ruta)) });
+      hechas++;
+    }
+  }
+  guardarPendientes();
+  pintarDecisiones();
+  nota((hechas ? fotos(hechas) + ' saldrán de su grupo al volver a ordenar.' : 'No se ha separado ninguna.') +
+    (enteros ? ' En ' + enteros + (enteros === 1 ? ' grupo' : ' grupos') + ' estaban todas seleccionadas: no hay de qué separarlas.' : '') +
+    (repetidas ? ' Las repetidas no se separan.' : ''));
+}
+function unirSeleccion() {
+  const porSeccion = new Map();
+  for (const f of seleccion) {
+    const seccion = SECCION[f.dataset.grupo[0]];
+    if (!seccion) continue;
+    porSeccion.set(seccion, new Set([...(porSeccion.get(seccion) || []), f.dataset.grupo]));
+  }
+  let uniones = 0;
+  for (const [seccion, grupos] of porSeccion) {
+    if (grupos.size < 2) continue;
+    const lista = [...grupos];
+    pendientes.decisiones.push({ id: nuevoId(), tipo: 'unir', seccion, grupos: lista, fecha: new Date().toISOString(),
+      fotos: [...new Set(lista.flatMap((g) => delGrupo(g)).map((x) => relativa(x.dataset.ruta)))] });
+    uniones++;
+  }
+  guardarPendientes();
+  pintarDecisiones();
+  nota(uniones ? (uniones === 1 ? 'Sus grupos se unirán al volver a ordenar.' : 'Se unirán ' + uniones + ' conjuntos de grupos al volver a ordenar.')
+    : 'Para unir, selecciona fotos de al menos dos grupos de la misma sección (ráfagas, parecidas o IA).');
+}
+document.getElementById('pie-sel').addEventListener('click', (e) => {
+  const acc = e.target.closest('button')?.dataset.accion;
+  if (acc === 'borrar') marcarSeleccion(true);
+  else if (acc === 'noborrar') marcarSeleccion(false);
+  else if (acc === 'guardar') guardarSeleccion(true);
+  else if (acc === 'devolver') guardarSeleccion(false);
+  else if (acc === 'separar') separarSeleccion();
+  else if (acc === 'unir') unirSeleccion();
+  else if (acc === 'limpiar') limpiarSeleccion();
 });
 pintarDecisiones();
 refrescar();

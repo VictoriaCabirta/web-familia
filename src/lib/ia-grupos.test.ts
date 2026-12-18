@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { acierto, agruparConModelo, entrenar, type Ejemplo, type Par, PESOS_INICIALES, probabilidad } from './ia-grupos.ts';
+import {
+  acierto,
+  aciertoValidado,
+  agruparConModelo,
+  entrenar,
+  type Ejemplo,
+  type Par,
+  PESOS_INICIALES,
+  probabilidad,
+  SEÑALES,
+  SEÑALES_BASICAS,
+} from './ia-grupos.ts';
 
 const par = (coseno: number, extra: Partial<Par> = {}): Par => ({ coseno, bits: null, color: null, horas: null, ...extra });
 
@@ -13,6 +24,19 @@ describe('probabilidad con los pesos de partida', () => {
     const base = probabilidad(PESOS_INICIALES, par(0.92));
     expect(probabilidad(PESOS_INICIALES, par(0.92, { bits: 40, color: 90, horas: 24 * 365 }))).toBeLessThan(base);
     expect(probabilidad(PESOS_INICIALES, par(0.92, { bits: 2, color: 5, horas: 0 }))).toBeGreaterThan(base);
+  });
+  it('la misma cámara, el mismo álbum y el mismo día suman; la distancia resta', () => {
+    const base = probabilidad(PESOS_INICIALES, par(0.9));
+    expect(probabilidad(PESOS_INICIALES, par(0.9, { mismaCamara: true }))).toBeGreaterThan(base);
+    expect(probabilidad(PESOS_INICIALES, par(0.9, { mismaCamara: false }))).toBeLessThan(base);
+    expect(probabilidad(PESOS_INICIALES, par(0.9, { mismoAlbum: true }))).toBeGreaterThan(base);
+    expect(probabilidad(PESOS_INICIALES, par(0.9, { mismoAlbum: false }))).toBeCloseTo(base, 10); // distinto álbum no resta
+    expect(probabilidad(PESOS_INICIALES, par(0.9, { mismoDia: true }))).toBeGreaterThan(base);
+    expect(probabilidad(PESOS_INICIALES, par(0.9, { km: 0 }))).toBeCloseTo(base, 10);
+    expect(probabilidad(PESOS_INICIALES, par(0.9, { km: 1000 }))).toBeLessThan(base);
+  });
+  it('hay un peso por señal', () => {
+    expect(PESOS_INICIALES).toHaveLength(SEÑALES.length);
   });
 });
 
@@ -35,6 +59,30 @@ describe('entrenar', () => {
   it('con muy pocos ejemplos se mueve poco', () => {
     const w = entrenar(ejemplos.slice(0, 1), { regularizacion: 50 });
     expect(Math.abs(w[1] - PESOS_INICIALES[1])).toBeLessThan(3);
+  });
+  it('con solo las señales básicas, las nuevas valen 0', () => {
+    const w = entrenar(ejemplos, { activas: SEÑALES_BASICAS });
+    expect(w.slice(5)).toEqual([0, 0, 0, 0]);
+    expect(w[1]).not.toBe(PESOS_INICIALES[1]);
+  });
+});
+
+describe('aciertoValidado', () => {
+  // Las parejas que van juntas son de la misma cámara; las que no, de cámaras distintas.
+  // El contenido (coseno) no distingue nada: solo la señal de la cámara sirve.
+  const ejemplos: Ejemplo[] = Array.from({ length: 40 }, (_, k) => ({
+    par: par(0.88 + (k % 4) * 0.01, { mismaCamara: k % 2 === 0 }),
+    juntas: k % 2 === 0,
+  }));
+  const decisionDe = ejemplos.map((_, k) => Math.floor(k / 2));
+  it('con la señal útil acierta con ejemplos que no ha visto; sin ella, no', () => {
+    const conTodas = aciertoValidado(ejemplos, decisionDe)!;
+    const basicas = aciertoValidado(ejemplos, decisionDe, { activas: SEÑALES_BASICAS })!;
+    expect(conTodas).toBeGreaterThan(0.9);
+    expect(basicas).toBeLessThan(0.75);
+  });
+  it('sin al menos 2 decisiones no se puede validar', () => {
+    expect(aciertoValidado(ejemplos.slice(0, 2), [0, 0])).toBeNull();
   });
 });
 

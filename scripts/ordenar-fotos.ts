@@ -45,6 +45,7 @@ import {
   paresCandidatos,
   type Huella,
 } from '../src/lib/repetidas.ts';
+import { camaraDe, type Lugar, lugarDeTakeout, lugarValido } from '../src/lib/senales-fotos.ts';
 import { instanteDeVideo } from '../src/lib/video-fecha.ts';
 
 const EXTENSIONES = /\.(jpe?g|png|webp|gif|heic|heif|mp4|mov|m4v|3gp|avi)$/i;
@@ -97,15 +98,27 @@ async function listar(carpeta: string): Promise<string[]> {
   return entradas.filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
 }
 
-async function leerExif(ruta: string): Promise<FechaFoto | null> {
+interface DatosExif {
+  fecha: FechaFoto | null;
+  /** Cámara que hizo la foto (para analizar-fotos). */
+  camara: string | null;
+  /** Lugar (GPS) de la foto (para analizar-fotos). */
+  lugar: Lugar | null;
+}
+
+async function leerExif(ruta: string): Promise<DatosExif> {
   try {
     const t = await exifr.parse(ruta, {
-      pick: ['DateTimeOriginal', 'CreateDate', 'SubSecTimeOriginal'],
+      pick: ['DateTimeOriginal', 'CreateDate', 'SubSecTimeOriginal', 'Make', 'Model', 'GPSLatitude', 'GPSLatitudeRef', 'GPSLongitude', 'GPSLongitudeRef'],
       reviveValues: false,
     });
-    return fechaDeExif(t?.DateTimeOriginal, t?.SubSecTimeOriginal) ?? fechaDeExif(t?.CreateDate);
+    return {
+      fecha: fechaDeExif(t?.DateTimeOriginal, t?.SubSecTimeOriginal) ?? fechaDeExif(t?.CreateDate),
+      camara: camaraDe(t?.Make, t?.Model),
+      lugar: lugarValido(t?.latitude, t?.longitude),
+    };
   } catch {
-    return null; // imagen sin EXIF o formato que exifr no entiende
+    return { fecha: null, camara: null, lugar: null }; // imagen sin EXIF o formato que exifr no entiende
   }
 }
 
@@ -126,13 +139,14 @@ async function leerFechaVideo(ruta: string): Promise<FechaFoto | null> {
   }
 }
 
-async function leerTakeout(ruta: string, jsonsDeCarpeta: string[]): Promise<FechaFoto | null> {
+async function leerTakeout(ruta: string, jsonsDeCarpeta: string[]): Promise<{ fecha: FechaFoto | null; lugar: Lugar | null }> {
   const json = buscarJsonTakeout(basename(ruta), jsonsDeCarpeta);
-  if (!json) return null;
+  if (!json) return { fecha: null, lugar: null };
   try {
-    return fechaDeTakeout(JSON.parse(await readFile(join(dirname(ruta), json), 'utf8')), zona);
+    const datos = JSON.parse(await readFile(join(dirname(ruta), json), 'utf8'));
+    return { fecha: fechaDeTakeout(datos, zona), lugar: lugarDeTakeout(datos) };
   } catch {
-    return null;
+    return { fecha: null, lugar: null };
   }
 }
 
@@ -194,16 +208,20 @@ interface Fichero {
   video: boolean;
   fecha: FechaFoto | null;
   cache: EnCache;
+  camara: string | null;
+  lugar: Lugar | null;
 }
 
 const imagenes = ficheros.filter((f) => EXTENSIONES.test(f));
 const lista: Fichero[] = [];
 for (const [n, ruta] of imagenes.entries()) {
   const video = VIDEOS.test(ruta);
+  const exif = video ? { fecha: await leerFechaVideo(ruta), camara: null, lugar: null } : await leerExif(ruta);
+  const takeout = await leerTakeout(ruta, jsonsPorCarpeta.get(dirname(ruta)) ?? []);
   const fecha = elegirFecha(
     fechaCorregida(corregidas[relative(origen, ruta).replaceAll('\\', '/')]),
-    video ? await leerFechaVideo(ruta) : await leerExif(ruta),
-    await leerTakeout(ruta, jsonsPorCarpeta.get(dirname(ruta)) ?? []),
+    exif.fecha,
+    takeout.fecha,
     fechaDeNombre(basename(ruta)),
   );
   const rel = relative(origen, ruta).replaceAll('\\', '/');
@@ -214,7 +232,7 @@ for (const [n, ruta] of imagenes.entries()) {
     const visual = video ? { dhash: null, color: null, pixeles: 0 } : await huellaVisual(ruta);
     c = cache[rel] = { tamaño: s.size, fecha: s.mtimeMs, ...visual };
   }
-  lista.push({ ruta: rel, video, fecha, cache: c });
+  lista.push({ ruta: rel, video, fecha, cache: c, camara: exif.camara, lugar: exif.lugar ?? takeout.lugar });
   if ((n + 1) % 500 === 0) console.log(`  ${n + 1}/${imagenes.length}...`);
 }
 
@@ -391,6 +409,9 @@ await writeFile(
               copias: copiasDe.get(f)?.length || undefined,
               rafaga: rafagaDe.get(f),
               parecidas: parecidaDe.get(f),
+              // Para analizar-fotos (no se usan para ordenar):
+              camara: f.camara ?? undefined,
+              lugar: f.lugar ?? undefined,
             };
           }),
         ]),
@@ -419,6 +440,7 @@ console.log(`  repetidas: ${nCopias} copias de ${repetidas.length} fotos (no sal
 console.log(`  ráfagas: ${rafagas.length} · grupos de parecidas: ${parecidas.length}`);
 console.log(`  fecha corregida a mano: ${porOrigen.corregida} · por EXIF: ${porOrigen.exif} · por el vídeo: ${porOrigen.video} · por Takeout: ${porOrigen.takeout} · por nombre: ${porOrigen.nombre}`);
 console.log(`  sin fecha: ${sinFecha.length} · fuera de rango: ${calendario.fueraDeRango.length}`);
+console.log(`  con cámara conocida: ${unicas.filter((f) => f.camara).length} · con lugar (GPS): ${unicas.filter((f) => f.lugar).length}`);
 console.log(`Calendario del ${calendario.desde} al ${calendario.hasta}: ${calendario.dias.size} días con fotos`);
 for (const [año, n] of [...porAño].sort()) console.log(`  ${año}: ${n}`);
 console.log(`→ ${relative(raiz, destino)}`);
