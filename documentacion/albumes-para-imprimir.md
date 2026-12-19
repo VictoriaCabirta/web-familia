@@ -2,7 +2,7 @@
 
 Cómo se proponen los álbumes de fotos para imprimir, qué resultado dio la primera ejecución y qué queda por ajustar. El uso del comando está en el [README](../README.md#álbumes-para-imprimir-en-desarrollo).
 
-- Estado: fase 2 hecha (calidad de las fotos y propuestas por tiempo, con pies de foto). Siguiente fase: el editor del álbum.
+- Estado: hechas la fase 2 (calidad de las fotos y propuestas por tiempo, con pies de foto), la 3 (editor) y la 4 (ficheros para la tienda). Pendientes: confirmar las medidas con la tienda y hacer una prueba impresa corta; después, viajes y excursiones con GPS, personas y el calendario.
 - Impresión: en una tienda de fotos local, con un USB. No se sube nada a internet.
 
 ## Cómo se ven las propuestas
@@ -53,6 +53,77 @@ Fuera de los grupos propios, cada foto va a un solo álbum. Si un álbum pasa de
 
 Las descripciones de los días que entran en un álbum se proponen como títulos de página.
 
+## Editor del álbum
+
+```
+npm run album
+```
+
+Genera `privado/album.html`, que se abre con doble clic (mejor en Chrome o Edge). Enseña las fotos originales desde el disco y no carga nada de internet. Cada álbum propuesto empieza con una maqueta automática ([src/lib/album-maqueta.ts](../src/lib/album-maqueta.ts)):
+
+- La portada lleva la foto de portada y el título del álbum. Esa foto sale también dentro del álbum.
+- Lleva de 1 a 4 fotos por página, para que salgan unas 40 páginas.
+- Las favoritas van solas en su página.
+- Un día con descripción empieza página, con la descripción como título.
+- Cada foto con descripción lleva su pie de foto debajo.
+
+Lo que se puede hacer:
+
+| Qué | Cómo |
+|---|---|
+| Mover una foto o un texto | Arrastrar. También a la otra página del pliego. Se pega al margen, al centro, al sangrado y a los bordes de lo demás (con Alt, no). Un pie de foto se mueve con su foto. Las flechas lo mueven 1 mm (con Mayús, 5). |
+| Cambiar el tamaño | Las esquinas (con Mayús, sin deformar). La foto siempre llena su marco. |
+| Encuadrar | Doble clic en la foto: se arrastra dentro del marco y la rueda acerca. Esc termina. También con el control de zoom. |
+| Cambiar una foto por otra | «Cambiar…»: salen las de su mismo grupo (ráfaga o parecidas) y las que no se usan. Un pie que no se ha cambiado a mano pasa a ser la descripción de la nueva foto. |
+| Quitar una foto | «Quitar» o Supr. Vuelve a «Sin usar» (no se borra del disco). Si tiene pie, pregunta si se quita también. |
+| Textos | «＋ Texto», editar en el panel (letra, tamaño, color, alineación, negrita, cursiva), moverlos y cambiar su tamaño como las fotos. |
+| Páginas | Maquetas de 1, 2, 3 o 4 fotos (coge fotos de las páginas siguientes o pasa las que sobran a una nueva), añadir, borrar y mover páginas. |
+| Tamaño del álbum | El desplegable de la cabecera. Todo se estira o encoge en proporción. |
+| Deshacer | Ctrl+Z y Ctrl+Y. |
+
+Avisos:
+
+- **Ámbar:** fotos que pueden verse algo pixeladas a su tamaño (menos de 200 ppp).
+- **Rojo:** fotos que se verán pixeladas (menos de 120 ppp), textos fuera del margen de seguridad y cosas fuera de la página.
+- El botón de avisos de la cabecera lleva al siguiente.
+- Las guías marcan el corte, el sangrado, el margen de seguridad y el lomo. «Vista de impresión» las quita.
+
+Lo editado se guarda en el navegador, por álbum (✎ en el desplegable). «Exportar» descarga `album-<álbum>-….json` y muestra la orden para hacer los ficheros. «Importar» recupera una copia. La copia tiene los textos del álbum: no se sube a ningún sitio.
+
+## Ficheros para la tienda
+
+```
+npm run maquetar-album -- --proyecto "<Descargas>\album-….json" --probar
+npm run maquetar-album -- --proyecto "<Descargas>\album-….json"
+```
+
+Con `--probar` solo comprueba:
+- que existen todas las fotos;
+- los avisos, con su número de página;
+- el número de páginas (muchas tiendas piden un número par);
+- que están las letras de Windows que usa el editor (Segoe UI, Georgia y Segoe Print).
+
+Sin `--probar`, deja en `privado/albumes/<álbum>/`:
+
+- `portada.jpg` y `pagina-001.jpg`, `pagina-002.jpg`…: una imagen por página, con el sangrado, a 300 ppp, en sRGB y sin metadatos de las fotos (ni fechas ni GPS).
+- `<álbum>.pdf`: todas las páginas, empezando por la portada. Cada página lleva su tamaño final (TrimBox) y el del sangrado (BleedBox). Lo escribe [src/lib/pdf-imagenes.ts](../src/lib/pdf-imagenes.ts), sin librerías.
+- `datos-de-impresion.txt`: las medidas, para enseñarlas en la tienda.
+
+Cada página se dibuja como imagen con `sharp`, fotos y textos incluidos ([src/lib/album-impresion.ts](../src/lib/album-impresion.ts)). De cada foto se recorta antes el trozo que se ve, y después se ajusta al tamaño de su marco. Así una foto con zoom no se agranda entera.
+
+### Qué preguntar en la tienda
+
+Las medidas de los productos ([src/lib/album-maqueta.ts](../src/lib/album-maqueta.ts), `PRODUCTOS`) son provisionales hasta confirmarlas:
+
+- Qué tamaños de álbum tienen y qué encuadernación.
+- Si quieren un PDF, un JPG por página o páginas dobles.
+- Cuánto sangrado piden (aquí, 3 mm) y cuánto margen de seguridad (aquí, 10 mm).
+- Si la portada va aparte y qué ancho tiene el lomo según el número de páginas.
+- Número mínimo y máximo de páginas, y si tiene que ser par.
+- Si les vale sRGB.
+
+Con sus respuestas se cambian las medidas en `PRODUCTOS`. Antes del primer álbum grande conviene imprimir una prueba corta.
+
 ## Álbumes por personas: reconocimiento de caras
 
 Está por hacer (fase 6). Se decidió el 18-dic-2026 que se puede reconocer caras para proponer álbumes por personas, pero solo con estas condiciones:
@@ -93,4 +164,8 @@ Para saber quién es quién, se ponen de 3 a 5 fotos de cada persona en `privado
 | [src/lib/calidad-fotos.ts](../src/lib/calidad-fotos.ts) | Medidas de calidad y qué fotos sirven para imprimir. |
 | [src/lib/albumes.ts](../src/lib/albumes.ts) | Elección de una foto por grupo y reglas de los álbumes. |
 | [scripts/proponer-albumes.ts](../scripts/proponer-albumes.ts) | El comando `npm run proponer-albumes` y la página de propuestas. |
-| [src/lib/calidad-fotos.test.ts](../src/lib/calidad-fotos.test.ts), [src/lib/albumes.test.ts](../src/lib/albumes.test.ts) | Pruebas. |
+| [src/lib/album-maqueta.ts](../src/lib/album-maqueta.ts) | Productos, maquetas de página, encuadre y avisos (lo usan el editor y los ficheros para la tienda). |
+| [scripts/album.ts](../scripts/album.ts), [scripts/album-pagina.ts](../scripts/album-pagina.ts), [scripts/album-editor.js](../scripts/album-editor.js) | El comando `npm run album`, el HTML del editor y su código. |
+| [src/lib/album-impresion.ts](../src/lib/album-impresion.ts), [src/lib/pdf-imagenes.ts](../src/lib/pdf-imagenes.ts) | Recorte de las fotos, letras y PDF. |
+| [scripts/maquetar-album.ts](../scripts/maquetar-album.ts) | El comando `npm run maquetar-album`. |
+| `src/lib/*.test.ts` | Pruebas (calidad, álbumes, maqueta, impresión y PDF). |

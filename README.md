@@ -51,6 +51,8 @@ Funcionan con la red bloqueada y solo pueden escribir en `privado/`. Ver [Calend
 | `npm run escribir-en-fotos -- --datos "<Descargas>\datos-fotos-….json" [--probar]` | Escribe las descripciones y las fechas corregidas dentro de los JPG originales (con copia de los metadatos para deshacer). `--probar` solo cuenta lo que haría. Ver [Añadir descripciones](documentacion/calendario-de-fotos.md#añadir-descripciones-a-las-fotos) y [Corregir fechas](documentacion/calendario-de-fotos.md#corregir-fechas). | Cambios en los JPG y `privado/descripciones.json`, `privado/fechas-corregidas.json` |
 | `npm run guardar-decisiones -- --datos "<Descargas>\decisiones-grupos-….json"` | Guarda los «No es del grupo» y «Unir con…» de la página de revisión; `ordenar-fotos` los respeta. Ver [Corregir los grupos](documentacion/calendario-de-fotos.md#corregir-los-grupos-separar-y-unir). | `privado/decisiones-grupos.json` |
 | `npm run proponer-albumes [-- --datos "<Descargas>\datos-fotos-….json"]` | Propone álbumes para imprimir con las fotos útiles, con las descripciones como pie de foto. Ver [Álbumes para imprimir](documentacion/albumes-para-imprimir.md). | `privado/albumes/propuestas.json` y `privado/albumes-propuestas.html` |
+| `npm run album` | Editor del álbum: mover y cambiar el tamaño de fotos y textos, encuadrar, cambiar una foto por otra de su grupo, quitar fotos, añadir textos y páginas. Ver [Álbumes para imprimir](documentacion/albumes-para-imprimir.md#editor-del-álbum). | `privado/album.html` |
+| `npm run maquetar-album -- --proyecto "<Descargas>\album-….json" [--probar]` | Hace los ficheros para la tienda: un JPG por página y un PDF, con sangrado, a 300 ppp. `--probar` solo comprueba. Ver [Ficheros para la tienda](documentacion/albumes-para-imprimir.md#ficheros-para-la-tienda). | `privado/albumes/<álbum>/` |
 
 Las páginas muestran la orden exacta, lista para copiar, al exportar. Los borrados se hacen con el `.ps1` que descarga la página.
 
@@ -151,7 +153,16 @@ Propone álbumes de fotos para imprimir en una tienda de fotos (con un USB: no s
 npm run proponer-albumes -- --datos "<Descargas>\datos-fotos-….json"
 ```
 
-Genera `privado/albumes-propuestas.html`, que se abre con doble clic. Qué fotos entran, cómo se proponen los álbumes, las opciones y los resultados de la primera ejecución: **[documentacion/albumes-para-imprimir.md](documentacion/albumes-para-imprimir.md)**.
+Genera `privado/albumes-propuestas.html`, que se abre con doble clic. Después:
+
+```
+npm run album
+npm run maquetar-album -- --proyecto "<Descargas>\album-….json"
+```
+
+`album` genera el editor (`privado/album.html`): cada álbum empieza con una maqueta automática que se cambia a mano, y «Exportar» lo descarga con la orden para `maquetar-album`, que deja en `privado/albumes/<álbum>/` un JPG por página y un PDF para llevar en un USB.
+
+Qué fotos entran, cómo se proponen los álbumes, cómo se usa el editor, qué preguntar en la tienda y los resultados de la primera ejecución: **[documentacion/albumes-para-imprimir.md](documentacion/albumes-para-imprimir.md)**.
 
 ## Desarrollo
 
