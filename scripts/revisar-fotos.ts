@@ -127,9 +127,13 @@ const bloque = (titulo: string, cabecera: string, tarjetas: string[], seccion = 
   `<section${seccion ? ` data-seccion="${seccion}" data-grupo="${grupo}"` : ''}><h3>${esc(titulo)}</h3>${cabecera}<div class="fila">${tarjetas.join('')}</div></section>`;
 
 // Sin las guardadas ya exportadas; un grupo que se queda con menos de dos fotos no sale.
-const quedan = (rutas: string[]) => rutas.filter((r) => !yaGuardadas.has(r));
+// En ráfagas, parecidas e IA, una guardada que ahora es copia repetida cuenta como su principal (es
+// la misma foto, y las copias no están en esos grupos). En repetidas, solo la propia foto.
+const guardadasEnGrupos = new Set(yaGuardadas);
+for (const r of calendario.repetidas) if (r.copias.some((c) => yaGuardadas.has(c))) guardadasEnGrupos.add(r.principal);
+const quedan = (rutas: string[]) => rutas.filter((r) => !guardadasEnGrupos.has(r));
 const repetidas = calendario.repetidas
-  .map((r) => ({ ...r, principal: yaGuardadas.has(r.principal) ? null : r.principal, copias: quedan(r.copias) }))
+  .map((r) => ({ ...r, principal: yaGuardadas.has(r.principal) ? null : r.principal, copias: r.copias.filter((c) => !yaGuardadas.has(c)) }))
   .filter((r) => (r.principal ? 1 : 0) + r.copias.length > 1);
 const rafagas = calendario.rafagas.map((r) => ({ ...r, fotos: quedan(r.fotos) })).filter((r) => r.fotos.length > 1);
 const parecidas = calendario.parecidas.map(quedan).filter((g) => g.length > 1);

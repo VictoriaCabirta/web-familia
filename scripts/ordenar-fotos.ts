@@ -43,6 +43,8 @@ import {
   distancia,
   diferenciaMiniaturas,
   paresCandidatos,
+  principalDeCopias,
+  traducirDecisiones,
   type Huella,
 } from '../src/lib/repetidas.ts';
 import { camaraDe, type Lugar, lugarDeTakeout, lugarValido } from '../src/lib/senales-fotos.ts';
@@ -309,8 +311,9 @@ const decisionesGuardadas: { origen?: string; decisiones?: (Decision & { seccion
   join(raiz, 'privado', 'decisiones-grupos.json'),
   'utf8',
 ).then((t) => JSON.parse(t), () => ({}));
-const deSeccion = (s: string) =>
-  new Decisiones(decisionesGuardadas.origen === origen ? (decisionesGuardadas.decisiones ?? []).filter((d) => d.seccion === s) : []);
+// Si una foto de una decisión es ahora copia repetida de otra, cuenta su principal (la que se queda).
+const traduccion = traducirDecisiones(decisionesGuardadas.origen === origen ? (decisionesGuardadas.decisiones ?? []) : [], principalDeCopias(repetidas));
+const deSeccion = (s: string) => new Decisiones(traduccion.decisiones.filter((d) => d.seccion === s));
 const decisionesRafagas = deSeccion('rafagas');
 const decisionesParecidas = deSeccion('parecidas');
 const porRutaUnica = new Map(unicas.map((f) => [f.ruta, f]));
@@ -440,6 +443,8 @@ console.log(`  repetidas: ${nCopias} copias de ${repetidas.length} fotos (no sal
 console.log(`  ráfagas: ${rafagas.length} · grupos de parecidas: ${parecidas.length}`);
 console.log(`  fecha corregida a mano: ${porOrigen.corregida} · por EXIF: ${porOrigen.exif} · por el vídeo: ${porOrigen.video} · por Takeout: ${porOrigen.takeout} · por nombre: ${porOrigen.nombre}`);
 console.log(`  sin fecha: ${sinFecha.length} · fuera de rango: ${calendario.fueraDeRango.length}`);
+if (traduccion.traducidas || traduccion.descartadas)
+  console.log(`  decisiones con fotos que ahora son copias repetidas: ${traduccion.traducidas} pasan a su principal${traduccion.descartadas ? ` · ${traduccion.descartadas} ya no tienen sentido (eran sobre la misma foto) y no se aplican` : ''}`);
 console.log(`  con cámara conocida: ${unicas.filter((f) => f.camara).length} · con lugar (GPS): ${unicas.filter((f) => f.lugar).length}`);
 console.log(`Calendario del ${calendario.desde} al ${calendario.hasta}: ${calendario.dias.size} días con fotos`);
 for (const [año, n] of [...porAño].sort()) console.log(`  ${año}: ${n}`);

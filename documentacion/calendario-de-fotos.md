@@ -96,6 +96,7 @@ Las reglas se equivocan a veces: juntan fotos que no tienen nada que ver o separ
 
   La primera las añade a `privado/decisiones-grupos.json` (las guardadas, en su lista `guardadas`); la segunda vuelve a ordenar con ellas y rehace la página, ya sin las guardadas. Recarga con F5.
 - En «Decisiones guardadas» (al final de la página) está la lista; «Olvidar» deshace una la próxima vez que guardes.
+- Si una foto de una decisión pasa después a ser copia repetida de otra (por ejemplo, porque llega otra copia mejor), la decisión cuenta para la principal, que es la misma foto. Lo que deja de tener sentido (separar una foto de sí misma, unir menos de dos fotos distintas) no se aplica, y `ordenar-fotos` y `analizar-fotos` dicen cuántas. El fichero de decisiones no cambia: se traduce cada vez. Con las fotos guardadas igual: si la guardada pasa a ser copia, su principal tampoco sale en ráfagas, parecidas ni IA.
 - Si se usa la [IA local](ia-local.md), también aprende de estas decisiones.
 
 ## Limpiar también Google Fotos

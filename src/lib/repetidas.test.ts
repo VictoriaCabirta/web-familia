@@ -12,6 +12,8 @@ import {
   diferenciaMiniaturas,
   distancia,
   type Huella,
+  principalDeCopias,
+  traducirDecisiones,
 } from './repetidas.ts';
 
 /** Cambia `n` bits de un dHash (los primeros). */
@@ -154,5 +156,44 @@ describe('decisiones de quien revisa', () => {
     ]);
     expect(d.separadas('a', 'b')).toBe(false);
     expect(aplicarDecisiones([['a', 'b']], d)).toEqual([['a', 'b']]);
+  });
+});
+
+describe('traducirDecisiones', () => {
+  const principalDe = principalDeCopias([{ principal: 'P.jpg', copias: ['c1.jpg', 'c2.jpg'] }]);
+  it('cambia cada copia por su principal', () => {
+    const { decisiones, traducidas, descartadas } = traducirDecisiones(
+      [
+        { tipo: 'separar', foto: 'c1.jpg', fotos: ['a.jpg', 'b.jpg'] },
+        { tipo: 'unir', fotos: ['a.jpg', 'c2.jpg'] },
+        { tipo: 'separar', foto: 'x.jpg', fotos: ['y.jpg'] },
+      ],
+      principalDe,
+    );
+    expect(decisiones).toEqual([
+      { tipo: 'separar', foto: 'P.jpg', fotos: ['a.jpg', 'b.jpg'] },
+      { tipo: 'unir', fotos: ['a.jpg', 'P.jpg'] },
+      { tipo: 'separar', foto: 'x.jpg', fotos: ['y.jpg'] },
+    ]);
+    expect([traducidas, descartadas]).toEqual([2, 0]);
+  });
+  it('descarta lo que deja de tener sentido', () => {
+    const { decisiones, descartadas } = traducirDecisiones(
+      [
+        { tipo: 'separar', foto: 'c1.jpg', fotos: ['P.jpg'] }, // separar una foto de sí misma
+        { tipo: 'separar', foto: 'c1.jpg', fotos: ['P.jpg', 'c2.jpg', 'a.jpg'] }, // queda solo «a»
+        { tipo: 'unir', fotos: ['c1.jpg', 'c2.jpg', 'P.jpg'] }, // las tres son la misma
+      ],
+      principalDe,
+    );
+    expect(decisiones).toEqual([{ tipo: 'separar', foto: 'P.jpg', fotos: ['a.jpg'] }]);
+    expect(descartadas).toBe(2);
+  });
+  it('conserva los demás campos y no toca las que no cambian', () => {
+    const d = { tipo: 'separar' as const, foto: 'x.jpg', fotos: ['y.jpg'], seccion: 'rafagas', id: 'd1' };
+    const otra = { tipo: 'unir' as const, fotos: ['c1.jpg', 'y.jpg'], seccion: 'ia', id: 'd2' };
+    const r = traducirDecisiones([d, otra], principalDe).decisiones;
+    expect(r[0]).toBe(d);
+    expect(r[1]).toEqual({ ...otra, fotos: ['P.jpg', 'y.jpg'] });
   });
 });

@@ -40,7 +40,7 @@ import {
   SEÑALES_BASICAS,
 } from '../src/lib/ia-grupos.ts';
 import { albumDe, distanciaKm, type Lugar } from '../src/lib/senales-fotos.ts';
-import { aplicarDecisiones, type Decision, Decisiones, diferenciaColor, distancia } from '../src/lib/repetidas.ts';
+import { aplicarDecisiones, type Decision, Decisiones, diferenciaColor, distancia, principalDeCopias, traducirDecisiones } from '../src/lib/repetidas.ts';
 import { clasificar, coseno, media, normalizar, parecidoAReferencias, type Vector } from '../src/lib/similitud.ts';
 
 function opcion(nombre: string, porDefecto: string): string {
@@ -161,6 +161,7 @@ interface Calendario {
   origen: string;
   dias: Record<string, { ruta: string; hora: string | null; origen?: string; camara?: string; lugar?: Lugar }[]>;
   sinFecha: string[];
+  repetidas?: { principal: string; copias: string[] }[];
 }
 const calendario: Calendario = await readFile(ficheroCalendario, 'utf8')
   .then((t) => JSON.parse(t))
@@ -352,9 +353,14 @@ function datosPar(a: string, b: string): Par {
   };
 }
 
-const todasDecisiones: (Decision & { seccion: string })[] = await readFile(join(privado, 'decisiones-grupos.json'), 'utf8')
+const decisionesLeidas: (Decision & { seccion: string })[] = await readFile(join(privado, 'decisiones-grupos.json'), 'utf8')
   .then((t) => JSON.parse(t))
   .then((d) => (d.origen === origen ? d.decisiones : []), () => []);
+// Si una foto de una decisión es ahora copia repetida de otra, no tiene vector: cuenta su principal.
+const traduccion = traducirDecisiones(decisionesLeidas, principalDeCopias(calendario.repetidas ?? []));
+const todasDecisiones = traduccion.decisiones;
+if (traduccion.traducidas || traduccion.descartadas)
+  console.log(`  Decisiones con fotos que ahora son copias repetidas: ${traduccion.traducidas} pasan a su principal${traduccion.descartadas ? `, ${traduccion.descartadas} ya no tienen sentido y no cuentan` : ''}.`);
 const ejemplos: Ejemplo[] = [];
 const decisionDe: number[] = []; // de qué decisión sale cada ejemplo (para la validación cruzada)
 for (const [n, d] of todasDecisiones.entries()) {
