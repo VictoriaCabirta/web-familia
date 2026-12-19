@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { elegirRepresentantes, type FotoAlbum, proponerAlbumes } from './albumes.ts';
+import { deFechas, elegirRepresentantes, type FotoAlbum, proponerAlbumes } from './albumes.ts';
 
 let n = 0;
 const foto = (dia: string, extra: Partial<FotoAlbum> = {}): FotoAlbum => ({
@@ -134,6 +134,33 @@ describe('proponerAlbumes', () => {
     ]);
   });
 
+  it('los álbumes hechos a mano van primero, con todas sus fotos (sin mínimo ni máximo) y en orden', () => {
+    const fotos = delMes(2019, 5, 15);
+    const tarde = foto('2019-04-01', { rafaga: 1 });
+    const otraDeRafaga = foto('2019-04-01', { rafaga: 1 });
+    const muchas = Array.from({ length: 40 }, (_, i) => foto('2018-01-' + String((i % 28) + 1).padStart(2, '0')));
+    const albumes = proponerAlbumes(fotos, opciones, {
+      propios: [
+        { nombre: 'Cumpleaños', fotos: [fotos[3], tarde, otraDeRafaga, fotos[3]], avisos: ['Un aviso'] },
+        { nombre: '  ', fotos: muchas },
+        { nombre: 'Vacío', fotos: [] },
+      ],
+    });
+    // Primero los hechos a mano (entre ellos, por fechas).
+    expect(albumes.slice(0, 2).map((x) => x.tipo)).toEqual(['propio', 'propio']);
+    const a = albumes.find((x) => x.titulo === 'Cumpleaños')!;
+    const b = albumes.find((x) => x.id === 'propio-2')!;
+    expect(a.id).toBe('propio-1');
+    // Las dos de la misma ráfaga entran (las eligió alguien), la repetida una vez, en orden de fecha.
+    expect(a.fotos).toEqual([tarde.ruta, otraDeRafaga.ruta, fotos[3].ruta]);
+    expect(a.avisos).toContain('Un aviso');
+    expect(a.avisos.some((x) => x.includes('mínimo'))).toBe(false);
+    expect([b.tipo, b.titulo, b.fotos.length, b.reserva.length]).toEqual(['propio', 'Álbum 2', 40, 0]);
+    expect(albumes.filter((x) => x.tipo === 'propio')).toHaveLength(2);
+    // No quitan fotos a los demás álbumes.
+    expect(albumes.find((x) => x.tipo === 'año')!.fotos).toHaveLength(15);
+  });
+
   it('cada foto va a un solo álbum (salvo los grupos propios) y los identificadores no se repiten', () => {
     const fotos = [...delMes(2019, 1, 28), ...delMes(2019, 2, 28), ...delMes(2019, 6, 9), ...delMes(2019, 9, 28), ...delMes(2020, 3, 5)];
     const albumes = proponerAlbumes(fotos, opciones);
@@ -145,5 +172,48 @@ describe('proponerAlbumes', () => {
 
   it('rechaza opciones imposibles', () => {
     expect(() => proponerAlbumes([], { min: 50, max: 10 })).toThrow();
+  });
+});
+
+describe('salidas en las propuestas', () => {
+  it('un álbum de Google Fotos de pocos días con bastantes fotos es su propio álbum, con su nombre', () => {
+    const roma = Array.from({ length: 12 }, (_, i) => foto(`2019-04-${String(10 + (i % 3)).padStart(2, '0')}`, { albumes: ['roma 2019'] }));
+    const albumes = proponerAlbumes([...roma, ...delMes(2019, 9, 12)], opciones);
+    expect(albumes.map((a) => [a.tipo, a.titulo, a.fotos.length])).toEqual([
+      ['salida', 'Roma 2019', 12],
+      ['año', 'Álbum de 2019', 12],
+    ]);
+  });
+  it('una salida pequeña se queda en el álbum del año, con su nombre como título de página', () => {
+    const cumple = Array.from({ length: 4 }, () => foto('2019-03-05', { albumes: ['cumple de la abuela'] }));
+    const [a] = proponerAlbumes([...cumple, ...delMes(2019, 9, 12)], opciones);
+    expect(a.tipo).toBe('año');
+    expect(a.fotos).toHaveLength(16);
+    expect(a.titulosPagina).toEqual({ '2019-03-05': 'Cumple de la abuela' });
+  });
+  it('los viajes y excursiones pequeños de un año se juntan', () => {
+    const LEJOS: [number, number] = [41.3874, 2.1686];
+    const casa = Array.from({ length: 12 }, (_, i) => foto(`2019-01-${String(i + 1).padStart(2, '0')}`, { lugar: [40.4168, -3.7038] }));
+    const viaje = ['2019-08-10', '2019-08-11', '2019-08-12'].flatMap((d) => Array.from({ length: 2 }, () => foto(d, { lugar: LEJOS })));
+    const excursion = [foto('2019-10-04', { lugar: LEJOS, hora: '09:00:00' }), ...Array.from({ length: 4 }, () => foto('2019-10-04', { lugar: LEJOS, hora: '18:00:00' }))];
+    const albumes = proponerAlbumes([...casa, ...viaje, ...excursion], opciones);
+    expect(albumes.map((a) => [a.tipo, a.titulo, a.fotos.length])).toEqual([
+      ['año', 'Álbum de 2019', 12],
+      ['salidas', 'Viajes y excursiones de 2019', 11],
+    ]);
+    expect(albumes[1].titulosPagina).toEqual({ '2019-08-10': 'Viaje del 10 al 12 de agosto de 2019', '2019-10-04': 'Excursión del 4 de octubre de 2019' });
+  });
+  it('un álbum temático de Google Fotos se propone aparte, sin quitar fotos a los demás', () => {
+    const perro = [...delMes(2018, 5, 6), ...delMes(2019, 5, 6)].map((f) => ({ ...f, albumes: ['el perro'] }));
+    const albumes = proponerAlbumes(perro, opciones);
+    expect(albumes.map((a) => [a.tipo, a.titulo, a.fotos.length])).toEqual([
+      ['años', 'Álbum de 2018 a 2019', 12],
+      ['google', 'El perro', 12],
+    ]);
+  });
+  it('fechas de una salida', () => {
+    expect(deFechas('2019-08-10', '2019-08-12')).toBe('del 10 al 12 de agosto de 2019');
+    expect(deFechas('2019-07-30', '2019-08-02')).toBe('del 30 de julio al 2 de agosto de 2019');
+    expect(deFechas('2019-12-30', '2020-01-02')).toBe('del 30 de diciembre de 2019 al 2 de enero de 2020');
   });
 });

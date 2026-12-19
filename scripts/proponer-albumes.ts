@@ -18,6 +18,7 @@ import sharp from 'sharp';
 import { type Album, elegirRepresentantes, fechaLarga, type FotoAlbum, proponerAlbumes } from '../src/lib/albumes.ts';
 import { LADO_MEDIDA, type MedidasCalidad, medirGrises, type Motivo, motivoDescarte, puntuacion, UMBRALES_POR_DEFECTO } from '../src/lib/calidad-fotos.ts';
 import { leerDescripcionExif, leerDescripcionXmp } from '../src/lib/jpeg-metadatos.ts';
+import { albumDe, type Lugar } from '../src/lib/senales-fotos.ts';
 import { hacerMiniaturas, nombreMiniatura, VIDEOS } from './miniaturas-fotos.ts';
 
 const raiz = fileURLToPath(new URL('../', import.meta.url));
@@ -33,6 +34,7 @@ try {
       max: { type: 'string', default: '150' },
       megapixeles: { type: 'string', default: String(UMBRALES_POR_DEFECTO.megapixeles) },
       nitidez: { type: 'string', default: String(UMBRALES_POR_DEFECTO.nitidez) },
+      'km-fuera': { type: 'string', default: '30' },
     },
     strict: true,
   }).values;
@@ -65,8 +67,15 @@ interface EnCalendario {
   video?: boolean;
   rafaga?: number;
   parecidas?: number;
+  lugar?: Lugar;
 }
-const calendario: { origen: string; dias: Record<string, EnCalendario[]>; sinFecha: string[]; fueraDeRango: unknown[] } = await readFile(
+const calendario: {
+  origen: string;
+  dias: Record<string, EnCalendario[]>;
+  sinFecha: string[];
+  fueraDeRango: unknown[];
+  repetidas?: { principal: string; copias: string[] }[];
+} = await readFile(
   join(privado, 'calendario-fotos.json'),
   'utf8',
 )
@@ -77,6 +86,18 @@ const calendario: { origen: string; dias: Record<string, EnCalendario[]>; sinFec
   });
 const { origen } = calendario;
 const completa = (ruta: string) => join(origen, ruta);
+// Álbumes de Google Fotos de cada foto: la carpeta de la foto y las de sus copias (Takeout pone una
+// copia en cada álbum, y ordenar-fotos se queda con una sola, que puede ser la de la carpeta del año).
+const albumesDe = new Map<string, string[]>();
+{
+  const copiasDe = new Map((calendario.repetidas ?? []).map((r) => [r.principal, r.copias]));
+  for (const fotos of Object.values(calendario.dias)) {
+    for (const f of fotos) {
+      const nombres = [...new Set([f.ruta, ...(copiasDe.get(f.ruta) ?? [])].map(albumDe).filter((a): a is string => Boolean(a)))];
+      if (nombres.length) albumesDe.set(f.ruta, nombres);
+    }
+  }
+}
 const relativa = (r: string) => (r.startsWith(origen + sep) ? relative(origen, r).replaceAll('\\', '/') : null);
 
 // Lo decidido en la página del calendario («Exportar»): manda sobre lo que hay en los ficheros.
@@ -87,7 +108,7 @@ interface Datos {
   borrar: string[];
   descripciones: Record<string, string>;
   descripcionesDias?: Record<string, string>;
-  grupos: { nombre: string; descripcion?: string; fotos: string[] }[];
+  grupos: { nombre: string; descripcion?: string; fotos: string[]; album?: boolean }[];
 }
 let datos: Datos | null = null;
 if (opciones.datos) {
@@ -107,15 +128,22 @@ if (opciones.datos) {
   }
 }
 // Lo que escribió escribir-en-fotos y no va dentro de los JPG (días, grupos, fotos que no son JPG).
-const guardadas: { origen?: string; dias?: Record<string, string>; grupos?: { nombre: string; descripcion?: string; fotos: string[] }[]; fotosNoJpg?: Record<string, string> } =
+const guardadas: { origen?: string; dias?: Record<string, string>; grupos?: { nombre: string; descripcion?: string; fotos: string[]; album?: boolean }[]; fotosNoJpg?: Record<string, string> } =
   await readFile(join(privado, 'descripciones.json'), 'utf8').then((t) => JSON.parse(t)).then((d) => (d.origen === origen ? d : {}), () => ({}));
 
 const favoritas = new Set(datos?.favoritas ?? []);
 const borrar = new Set(datos?.borrar ?? []);
 const titulosDias: Record<string, string> = { ...(guardadas.dias ?? {}), ...(datos?.descripcionesDias ?? {}) };
-const grupos = datos
-  ? datos.grupos.map((g) => ({ nombre: g.nombre, descripcion: g.descripcion ?? '', fotos: g.fotos.map(relativa).filter((r): r is string => Boolean(r)) }))
-  : (guardadas.grupos ?? []).map((g) => ({ nombre: g.nombre, descripcion: g.descripcion ?? '', fotos: g.fotos }));
+const todosLosGrupos = datos
+  ? datos.grupos.map((g) => ({ nombre: g.nombre, descripcion: g.descripcion ?? '', fotos: g.fotos.map(relativa).filter((r): r is string => Boolean(r)), album: Boolean(g.album) }))
+  : (guardadas.grupos ?? []).map((g) => ({ nombre: g.nombre, descripcion: g.descripcion ?? '', fotos: g.fotos, album: Boolean(g.album) }));
+// Los grupos marcados como álbum en el calendario («📖 Crear álbum…») son álbumes hechos a mano.
+const grupos = todosLosGrupos.filter((g) => !g.album);
+const propiosDef = todosLosGrupos.filter((g) => g.album);
+const enPropios = new Set(propiosDef.flatMap((g) => g.fotos));
+// Fotos de los álbumes hechos a mano: entran aunque no lleguen a los umbrales (si se pueden leer).
+const paraPropios = new Map<string, FotoAlbum & { bajaCalidad?: boolean }>();
+const fueraDePropios = new Map<string, string>();
 
 // Textos que ponen las cámaras por defecto en la descripción: no son pies de foto.
 const SIN_TEXTO = /^(olympus digital camera|sony dsc|digital camera|dcim|default|untitled|image|picture|samsung|lg|huawei|\s*)$/i;
@@ -192,15 +220,18 @@ for (const dia of dias) {
     const video = Boolean(f.video) || VIDEOS.test(f.ruta);
     if (video) {
       descartar('vídeo');
+      if (enPropios.has(f.ruta)) fueraDePropios.set(f.ruta, 'vídeo');
       continue;
     }
     if (borrar.has(completa(f.ruta)) && !favoritas.has(completa(f.ruta))) {
       descartar('marcada para borrar');
+      if (enPropios.has(f.ruta)) fueraDePropios.set(f.ruta, 'marcada para borrar');
       continue;
     }
     const s = await stat(completa(f.ruta)).catch(() => null);
     if (!s) {
       descartar('ya no existe');
+      if (enPropios.has(f.ruta)) fueraDePropios.set(f.ruta, 'ya no existe');
       continue;
     }
     let c = cache[f.ruta];
@@ -211,22 +242,33 @@ for (const dia of dias) {
     if (c.medidas) medidas.push(c.medidas);
     const favorita = favoritas.has(completa(f.ruta));
     const motivo = motivoDescarte(basename(f.ruta), false, c.medidas, umbrales);
+    const medidasFoto = c.medidas;
+    const datosFoto = async (): Promise<FotoAlbum> => ({
+      ruta: f.ruta,
+      dia,
+      hora: f.hora,
+      puntuacion: puntuacion(medidasFoto!, umbrales),
+      favorita,
+      descripcion: await descripcion(f.ruta),
+      rafaga: f.rafaga,
+      parecidas: f.parecidas,
+      lugar: f.lugar,
+      albumes: albumesDe.get(f.ruta),
+    });
+    let foto: FotoAlbum | null = null;
+    if (enPropios.has(f.ruta)) {
+      if (medidasFoto?.pixeles) {
+        foto = await datosFoto();
+        paraPropios.set(f.ruta, motivo ? { ...foto, bajaCalidad: true } : foto);
+      } else fueraDePropios.set(f.ruta, 'no se puede leer');
+    }
     // Una favorita se queda aunque no llegue a los umbrales (si se puede leer): la ha elegido alguien.
     if (motivo && !(favorita && c.medidas?.pixeles)) {
       descartar(motivo);
       if (POR_IMAGEN.includes(motivo)) descartadasPorImagen.push({ ruta: f.ruta, motivo, nitidez: c.medidas!.nitidez });
       continue;
     }
-    utiles.push({
-      ruta: f.ruta,
-      dia,
-      hora: f.hora,
-      puntuacion: puntuacion(c.medidas!, umbrales),
-      favorita,
-      descripcion: await descripcion(f.ruta),
-      rafaga: f.rafaga,
-      parecidas: f.parecidas,
-    });
+    utiles.push(foto ?? (await datosFoto()));
   }
 }
 await mkdir(join(privado, 'cache-fotos'), { recursive: true });
@@ -235,8 +277,23 @@ await writeFile(ficheroCache, JSON.stringify(cache));
 // ── Propuestas ───────────────────────────────────────────────────────────────
 
 const { elegidas, alternativas } = elegirRepresentantes(utiles);
-const albumes = proponerAlbumes(elegidas, { min, max }, { titulosDias, grupos });
-const porRuta = new Map(utiles.map((f) => [f.ruta, f]));
+const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
+const propios = propiosDef.map((g) => {
+  const fotos = g.fotos.map((r) => paraPropios.get(r)).filter((f): f is FotoAlbum & { bajaCalidad?: boolean } => Boolean(f));
+  const fuera = new Map<string, number>();
+  for (const r of g.fotos) {
+    const m = fueraDePropios.get(r) ?? (paraPropios.has(r) ? null : 'sin fecha');
+    if (m) fuera.set(m, (fuera.get(m) ?? 0) + 1);
+  }
+  const avisos: string[] = [];
+  if (fuera.size) avisos.push(`No entran: ${[...fuera].map(([m, n]) => `${n} (${m})`).join(', ')}.`);
+  const bajas = fotos.filter((f) => f.bajaCalidad).length;
+  if (bajas) avisos.push(`${plural(bajas, 'foto no llega', 'fotos no llegan')} a los umbrales de calidad (poca resolución, movida, oscura…): mira los avisos del editor.`);
+  return { nombre: g.nombre, fotos: fotos.map(({ bajaCalidad: _, ...f }) => f), avisos };
+});
+const kmFuera = numero('km-fuera', opciones['km-fuera']);
+const albumes = proponerAlbumes(elegidas, { min, max, salidas: { kmFuera } }, { titulosDias, grupos, propios });
+const porRuta = new Map<string, FotoAlbum>([...utiles, ...paraPropios.values()].map((f) => [f.ruta, f]));
 
 const conPie = (ruta: string) => {
   const f = porRuta.get(ruta)!;
@@ -247,11 +304,23 @@ const salida = albumes.map((a: Album) => {
   return {
     ...a,
     // Descripción del grupo propio: un texto más para el álbum.
-    descripcion: a.tipo === 'grupo' ? grupos[Number(a.id.slice(6)) - 1]?.descripcion || undefined : undefined,
+    descripcion:
+      a.tipo === 'grupo'
+        ? grupos[Number(a.id.slice(6)) - 1]?.descripcion || undefined
+        : a.tipo === 'propio'
+          ? propiosDef[Number(a.id.slice(7)) - 1]?.descripcion || undefined
+          : undefined,
     fotos: a.fotos.map(conPie),
     reserva: a.reserva.map(conPie),
-    // Títulos de página: la descripción de cada día (en el álbum de un día ya es el título).
-    titulosDias: a.tipo === 'día' ? {} : Object.fromEntries([...diasDelAlbum].filter((d) => titulosDias[d]?.trim()).sort().map((d) => [d, titulosDias[d].trim()])),
+    titulosPagina: undefined, // van dentro de titulosDias
+    // Títulos de página: el nombre de la salida que empieza ese día y, si lo hay, la descripción del
+    // día, que manda (en el álbum de un día, la descripción ya es el título).
+    titulosDias: Object.fromEntries(
+      Object.entries({
+        ...a.titulosPagina,
+        ...(a.tipo === 'día' ? {} : Object.fromEntries([...diasDelAlbum].filter((d) => titulosDias[d]?.trim()).map((d) => [d, titulosDias[d].trim()]))),
+      }).sort(([x], [y]) => x.localeCompare(y)),
+    ),
   };
 });
 const usadas = new Set(albumes.flatMap((a) => [...a.fotos, ...a.reserva]));
@@ -286,7 +355,7 @@ const miniatura = (ruta: string, clase = '') =>
   `<a href="${esc(pathToFileURL(completa(ruta)).href)}" target="_blank">` +
   (sinMiniatura.has(ruta) ? `<span class="sin ${clase}">sin miniatura</span>` : `<img class="${clase}" loading="lazy" src="cache-fotos/miniaturas/${nombreMiniatura(ruta)}" alt="">`) +
   '</a>';
-const TIPOS: Record<string, string> = { día: 'Día especial', año: 'Año', años: 'Varios años', estación: 'Estación', meses: 'Meses', resto: 'Resto del año', grupo: 'Grupo propio' };
+const TIPOS: Record<string, string> = { día: 'Día especial', año: 'Año', años: 'Varios años', estación: 'Estación', meses: 'Meses', resto: 'Resto del año', grupo: 'Grupo propio', propio: 'Hecho a mano (calendario)', viaje: 'Viaje', excursión: 'Excursión', salida: 'Álbum de Google Fotos', racha: 'Días seguidos con muchas fotos', salidas: 'Viajes y excursiones', google: 'Álbum temático de Google Fotos' };
 const rango = (a: { desde: string; hasta: string }) => (a.desde === a.hasta ? fechaLarga(a.desde) : `del ${fechaLarga(a.desde)} al ${fechaLarga(a.hasta)}`);
 
 const html = `<!DOCTYPE html>
@@ -371,7 +440,9 @@ console.log(`  útiles: ${utiles.length} · descartadas: ${[...descartes].map(([
 console.log(`  una por ráfaga o parecidas: ${elegidas.length} (${utiles.length - elegidas.length} quedan como alternativas) · con descripción: ${elegidas.filter((f) => f.descripcion).length} · favoritas: ${elegidas.filter((f) => f.favorita).length}`);
 console.log(`  nitidez (p10 / p25 / mediana): ${r1(percentil(nitideces, 10))} / ${r1(percentil(nitideces, 25))} / ${r1(percentil(nitideces, 50))} · umbral ${umbrales.nitidez}`);
 console.log(`  megapíxeles (p10 / p25 / mediana): ${r1(percentil(mp, 10))} / ${r1(percentil(mp, 25))} / ${r1(percentil(mp, 50))} · umbral ${umbrales.megapixeles}`);
+console.log(`  para viajes y salidas: ${elegidas.filter((f) => f.lugar).length} con GPS (hace falta en al menos 5 días para saber dónde está casa) · ${elegidas.filter((f) => f.albumes?.length).length} en álbumes de Google Fotos`);
 console.log(`${albumes.length} álbumes: ${[...porTipo].map(([t, n]) => `${t} ${n}`).join(' · ')}`);
+if (propiosDef.length) console.log(`  hechos a mano en el calendario: ${propios.filter((p) => p.fotos.length).length} de ${propiosDef.length}${fueraDePropios.size ? ` · ${fueraDePropios.size} de sus fotos no entran (vídeos, marcadas para borrar, que no existen o no se leen)` : ''}`);
 console.log(`  con avisos: ${albumes.filter((a) => a.avisos.length).length} · fotos en reserva: ${albumes.reduce((n, a) => n + a.reserva.length, 0)}`);
 if (!datos) console.log('  Sin --datos: no se conocen las favoritas ni las marcas de borrar. Mejor con la copia de «Exportar» del calendario.');
 console.log('→ privado/albumes/propuestas.json y privado/albumes-propuestas.html');

@@ -2,7 +2,7 @@
 
 Cómo se proponen los álbumes de fotos para imprimir, qué resultado dio la primera ejecución y qué queda por ajustar. El uso del comando está en el [README](../README.md#álbumes-para-imprimir-en-desarrollo).
 
-- Estado: hechas la fase 2 (calidad de las fotos y propuestas por tiempo, con pies de foto), la 3 (editor) y la 4 (ficheros para la tienda). Pendientes: confirmar las medidas con la tienda y hacer una prueba impresa corta; después, viajes y excursiones con GPS, personas y el calendario.
+- Estado: hechas la fase 2 (calidad de las fotos y propuestas por tiempo, con pies de foto), la 3 (editor), la 4 (ficheros para la tienda) y la 5 (viajes, excursiones y salidas). Pendientes: confirmar las medidas con la tienda y hacer una prueba impresa corta; después, personas y el calendario.
 - Impresión: en una tienda de fotos local, con un USB. No se sube nada a internet.
 
 ## Cómo se ven las propuestas
@@ -33,15 +33,17 @@ De cada ráfaga, y de cada grupo de parecidas del mismo día, entra una sola fot
 
 La lógica está en [src/lib/albumes.ts](../src/lib/albumes.ts). Cada álbum tiene un mínimo y un máximo de fotos útiles (`--min 40 --max 150`).
 
-1. **Días especiales.** Un día con al menos el mínimo de fotos es su propio álbum, y la descripción del día es su título.
-2. **Por años**, con las fotos que quedan:
+1. **Viajes, excursiones y salidas** (ver [más abajo](#viajes-excursiones-y-salidas)). Con al menos el mínimo de fotos, son su propio álbum.
+2. **Días especiales.** Un día con al menos el mínimo de fotos es su propio álbum, y la descripción del día es su título.
+3. **Por años**, con las fotos que quedan:
    - Si el año cabe en el máximo, se propone un álbum del año.
    - Si no cabe, se parte en estaciones, y la estación que no cabe, en meses. Después se vuelven a juntar los trozos seguidos que caben juntos.
    - Los trozos que no llegan al mínimo se juntan en «el resto del año». Si ni así llegan, se añaden al trozo más pequeño.
-3. **Años con pocas fotos.** Se juntan con los años de al lado que también tienen pocas («Álbum de 2005 a 2007»). Un año que se queda solo sale con un aviso.
-4. **Grupos propios** de la página del calendario, si llegan al mínimo. Estos no quitan fotos a los demás álbumes.
+4. **Años con pocas fotos.** Se juntan con los años de al lado que también tienen pocas («Álbum de 2005 a 2007»). Un año que se queda solo sale con un aviso.
+5. **Grupos propios** de la página del calendario y **álbumes temáticos de Google Fotos**, si llegan al mínimo. Estos no quitan fotos a los demás álbumes.
+6. **Álbumes hechos a mano en el calendario** («📖 Crear álbum…»). Salen los primeros, como «Hecho a mano». Llevan todas sus fotos, sin mínimo ni máximo, aunque sean de la misma ráfaga o no lleguen a los umbrales (con un aviso). No quitan fotos a los demás. Los vídeos, las fotos marcadas para borrar y las que ya no existen no entran. Cómo se hacen: [Calendario de fotos](calendario-de-fotos.md), paso 4.
 
-Fuera de los grupos propios, cada foto va a un solo álbum. Si un álbum pasa del máximo, entran las mejores fotos (favoritas, con descripción, más calidad) y el resto queda en reserva.
+Fuera de los grupos propios, los temáticos y los hechos a mano, cada foto va a un solo álbum. Si un álbum pasa del máximo, entran las mejores fotos (favoritas, con descripción, más calidad) y el resto queda en reserva.
 
 **Estaciones.** Van dentro del año natural: invierno (enero y febrero), primavera (marzo a mayo), verano (junio a agosto), otoño (septiembre a noviembre) y diciembre aparte. Se decidió así porque el invierno de verdad cruza de un año a otro y un álbum de estación no debe mezclar dos años. Si se prefieren de otra forma, se cambian en `ESTACIONES`.
 
@@ -52,6 +54,34 @@ Fuera de los grupos propios, cada foto va a un solo álbum. Si un álbum pasa de
 3. en `privado/descripciones.json`, para las fotos que no son JPG.
 
 Las descripciones de los días que entran en un álbum se proponen como títulos de página.
+
+## Viajes, excursiones y salidas
+
+La lógica está en [src/lib/salidas.ts](../src/lib/salidas.ts). Se buscan con tres señales, por este orden.
+
+**1. Álbumes de Google Fotos.**
+- Takeout guarda cada álbum en su carpeta y pone una copia de la foto en cada álbum donde está. Por eso se miran las carpetas de la foto y de todas sus copias.
+- Un álbum que abarca hasta 21 días es una **salida**: un viaje, una excursión o una celebración. Su nombre es el título.
+- Un álbum que abarca más tiempo es **temático**, como «el perro». Se propone aparte, como los grupos propios.
+
+**2. GPS.**
+- «Casa» es el lugar, en cuadrículas de unos 5 km, con más días con fotos. Hace falta GPS en al menos 5 días para saberlo.
+- Un día está fuera si la mitad de sus fotos con GPS están a más de 30 km (`--km-fuera`).
+- Varios días seguidos fuera son un **viaje**. Cuentan también los días sin GPS que quedan en medio.
+- Un solo día fuera, con fotos repartidas en al menos 2 horas, es una **excursión**.
+- No se pone nombre a ningún sitio (eso necesitaría un servicio de mapas) y las coordenadas no salen de `privado/`.
+
+**3. Rachas.**
+- Son 3 o más días seguidos con al menos el triple de fotos que un día normal (la mediana), y como mínimo 15 al día.
+- Sin GPS no se sabe si fue un viaje, así que se proponen como «días seguidos con muchas fotos».
+
+Qué se propone con ellas:
+- Una salida con al menos el mínimo de fotos es su propio álbum, y le quita sus fotos a los álbumes por años.
+- Los viajes y excursiones más pequeños de un año se juntan en «Viajes y excursiones de 20XX», si entre todos llegan al mínimo.
+- Una salida de Google Fotos o una racha pequeña se queda en su álbum del año.
+- El nombre de cada salida es el título de la página donde empieza, en el álbum donde caiga. Si el día tiene descripción, manda la descripción.
+
+**En esta colección casi no hay GPS:** solo 9 de unas 4600 fotos lo llevan, ni dentro de la foto ni en los `.json` de Takeout (comprobado el 19-dic-2026). Por eso los viajes salen sobre todo de los álbumes de Google Fotos. El GPS servirá para las fotos nuevas de móvil.
 
 ## Editor del álbum
 
@@ -151,6 +181,15 @@ Para saber quién es quién, se ponen de 3 a 5 fotos de cada persona en `privado
 | Con avisos | 4 álbumes; 337 fotos en reserva |
 | Con pie de foto | 12 (sin `--datos` solo cuentan las descripciones escritas en las fotos) |
 
+## Segunda ejecución (19-dic-2026, sin `--datos`, con viajes y salidas)
+
+| Qué | Cuántas |
+|---|---|
+| Útiles | 4195 (3510 tras quedarse con una por ráfaga o parecidas) |
+| Con GPS / en álbumes de Google Fotos | 8 / 1276 (de las 3510) |
+| Álbumes | 39: 7 salidas de álbumes de Google Fotos, 2 temáticos de Google Fotos, 3 de días especiales, 9 de un año, 1 de varios años, 10 de estaciones y 7 de meses |
+| Con avisos | 3 álbumes; 229 fotos en reserva |
+
 ## Pendiente de ajustar
 
 - **Umbral de nitidez.** Está en 10 y apenas descarta nada: el 10 % de las fotos menos nítidas está por debajo de 96 (la mediana es 549). La sección «Descartadas por la imagen», al final de la página, enseña la nitidez de cada foto descartada. Si en los álbumes salen fotos movidas, hay que subir el umbral (por ejemplo, `--nitidez 40`) y volver a mirar.
@@ -163,9 +202,10 @@ Para saber quién es quién, se ponen de 3 a 5 fotos de cada persona en `privado
 |---|---|
 | [src/lib/calidad-fotos.ts](../src/lib/calidad-fotos.ts) | Medidas de calidad y qué fotos sirven para imprimir. |
 | [src/lib/albumes.ts](../src/lib/albumes.ts) | Elección de una foto por grupo y reglas de los álbumes. |
+| [src/lib/salidas.ts](../src/lib/salidas.ts) | Viajes, excursiones, salidas de Google Fotos y rachas. |
 | [scripts/proponer-albumes.ts](../scripts/proponer-albumes.ts) | El comando `npm run proponer-albumes` y la página de propuestas. |
 | [src/lib/album-maqueta.ts](../src/lib/album-maqueta.ts) | Productos, maquetas de página, encuadre y avisos (lo usan el editor y los ficheros para la tienda). |
 | [scripts/album.ts](../scripts/album.ts), [scripts/album-pagina.ts](../scripts/album-pagina.ts), [scripts/album-editor.js](../scripts/album-editor.js) | El comando `npm run album`, el HTML del editor y su código. |
 | [src/lib/album-impresion.ts](../src/lib/album-impresion.ts), [src/lib/pdf-imagenes.ts](../src/lib/pdf-imagenes.ts) | Recorte de las fotos, letras y PDF. |
 | [scripts/maquetar-album.ts](../scripts/maquetar-album.ts) | El comando `npm run maquetar-album`. |
-| `src/lib/*.test.ts` | Pruebas (calidad, álbumes, maqueta, impresión y PDF). |
+| `src/lib/*.test.ts` | Pruebas (calidad, álbumes, salidas, maqueta, impresión y PDF). |

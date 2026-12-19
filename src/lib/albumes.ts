@@ -3,15 +3,24 @@
 //   1. De cada ráfaga, y de cada grupo de parecidas del mismo día, una sola foto: la mejor
 //      (o todas las favoritas y las que tienen descripción). Las demás quedan como alternativas
 //      para cambiarla después en el editor.
-//   2. Días especiales: un día con al menos `min` fotos útiles es su propio álbum.
+//   2. Viajes, excursiones, salidas (álbumes de Google Fotos de pocos días) y rachas de días con
+//      muchas fotos (ver salidas.ts): con al menos `min` fotos, son su propio álbum. Los viajes y
+//      excursiones más pequeños de un año se juntan en «Viajes y excursiones de…». Los nombres de
+//      todas las salidas quedan como títulos de página (`titulosPagina`).
+//      Después, días especiales: un día con al menos `min` fotos útiles es su propio álbum.
 //   3. Con lo que queda de cada año:
 //      - si cabe (hasta `max`), un álbum del año;
 //      - si no, se parte en estaciones, y la estación que no cabe, en meses; después se vuelven a
 //        juntar los trozos seguidos que caben juntos, y los que no llegan a `min` se juntan en
 //        «resto del año»;
 //      - un año con menos de `min` se junta con los años de al lado que también tienen pocas.
-//   4. Grupos propios (de la página del calendario) con al menos `min` fotos útiles.
+//   4. Grupos propios (de la página del calendario) y álbumes temáticos de Google Fotos (los que
+//      abarcan mucho tiempo) con al menos `min` fotos útiles. No quitan fotos a los demás.
+//   5. Álbumes hechos a mano en el calendario («📖 Crear álbum…»): con todas sus fotos, sin mínimo ni máximo.
 // Si un álbum pasa de `max`, se quedan las mejores y el resto va a la reserva.
+
+import { buscarSalidas, OPCIONES_SALIDAS, type OpcionesSalidas, type Salida } from './salidas.ts';
+import type { Lugar } from './senales-fotos.ts';
 
 export interface FotoAlbum {
   ruta: string;
@@ -22,14 +31,20 @@ export interface FotoAlbum {
   descripcion: string | null;
   rafaga?: number;
   parecidas?: number;
+  /** GPS de la foto, si lo tiene (para los viajes). */
+  lugar?: Lugar;
+  /** Álbumes de Google Fotos en los que está (para las salidas y los álbumes temáticos). */
+  albumes?: string[];
 }
 
 export interface Opciones {
   min: number;
   max: number;
+  /** Cómo se buscan los viajes, excursiones y rachas (ver salidas.ts). */
+  salidas?: Partial<OpcionesSalidas>;
 }
 
-export type TipoAlbum = 'día' | 'año' | 'años' | 'estación' | 'meses' | 'resto' | 'grupo';
+export type TipoAlbum = 'día' | 'año' | 'años' | 'estación' | 'meses' | 'resto' | 'grupo' | 'propio' | Salida['tipo'] | 'salidas' | 'google';
 
 export interface Album {
   id: string;
@@ -43,6 +58,8 @@ export interface Album {
   reserva: string[];
   portada: string;
   avisos: string[];
+  /** Títulos de página: el nombre de la salida (viaje, excursión, álbum de Google…) que empieza ese día. */
+  titulosPagina: Record<string, string>;
 }
 
 export const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -57,6 +74,24 @@ const ESTACIONES = [
 ];
 
 export const fechaLarga = (dia: string) => `${Number(dia.slice(8, 10))} de ${MESES[Number(dia.slice(5, 7)) - 1]} de ${dia.slice(0, 4)}`;
+/** «del 10 al 12 de agosto de 2019», «del 30 de julio al 2 de agosto de 2019»… */
+export function deFechas(desde: string, hasta: string): string {
+  if (desde === hasta) return `del ${fechaLarga(desde)}`;
+  const [a, b] = [fechaLarga(desde), fechaLarga(hasta)];
+  if (desde.slice(0, 7) === hasta.slice(0, 7)) return `del ${Number(desde.slice(8, 10))} al ${b}`;
+  if (desde.slice(0, 4) === hasta.slice(0, 4)) return `del ${a.replace(/ de \d{4}$/, '')} al ${b}`;
+  return `del ${a} al ${b}`;
+}
+
+/** Título de una salida: su nombre (álbum de Google Fotos) o qué es y cuándo fue. */
+export function tituloSalida(s: Salida): string {
+  const [desde, hasta] = [s.dias[0], s.dias.at(-1)!];
+  if (s.nombre) return mayuscula(s.nombre);
+  if (s.tipo === 'excursión') return `Excursión ${deFechas(desde, hasta)}`;
+  if (s.tipo === 'viaje') return `Viaje ${deFechas(desde, hasta)}`;
+  return mayuscula(deFechas(desde, hasta));
+}
+
 const mes = (f: FotoAlbum) => Number(f.dia.slice(5, 7));
 const lista = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} y ${xs.at(-1)}`);
 const mayuscula = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -132,6 +167,7 @@ function album(t: Trozo, { min, max }: Opciones, id: string): Album {
     reserva: reserva.map((f) => f.ruta),
     portada: [...fotos].sort(mejor)[0].ruta,
     avisos,
+    titulosPagina: {},
   };
 }
 
@@ -197,17 +233,56 @@ export interface Extras {
   titulosDias?: Record<string, string>;
   /** Grupos propios (página del calendario), con rutas como las de las fotos. */
   grupos?: { nombre: string; fotos: string[] }[];
+  /**
+   * Álbumes hechos a mano en el calendario: entran todas sus fotos (las elige quien lo hace, aunque
+   * sean de la misma ráfaga o no lleguen a los umbrales), en orden, sin mínimo ni máximo.
+   */
+  propios?: { nombre: string; fotos: FotoAlbum[]; avisos?: string[] }[];
 }
 
 export function proponerAlbumes(elegidas: readonly FotoAlbum[], opciones: Opciones, extras: Extras = {}): Album[] {
   const { min, max } = opciones;
   if (!(min > 0 && max >= min)) throw new Error('Hace falta 0 < mínimo ≤ máximo.');
   const albumes: Album[] = [];
-
-  // 2. Días especiales.
-  const porDia = new Map<string, FotoAlbum[]>();
-  for (const f of elegidas) porDia.set(f.dia, [...(porDia.get(f.dia) ?? []), f]);
   const usadas = new Set<FotoAlbum>();
+  const porRuta = new Map(elegidas.map((f) => [f.ruta, f]));
+  const ids = new Set<string>();
+  const idLibre = (id: string) => {
+    let i = 1;
+    while (ids.has(i === 1 ? id : `${id}-${i}`)) i++;
+    const libre = i === 1 ? id : `${id}-${i}`;
+    ids.add(libre);
+    return libre;
+  };
+
+  // 2. Viajes, excursiones, salidas y rachas.
+  const { salidas, tematicos } = buscarSalidas(elegidas, { ...OPCIONES_SALIDAS, ...opciones.salidas });
+  const titulosPagina = new Map<string, string>();
+  const pequeñas = new Map<string, FotoAlbum[]>(); // año → fotos de viajes y excursiones que no llegan al mínimo
+  for (const s of salidas) {
+    const titulo = tituloSalida(s);
+    if (!titulosPagina.has(s.dias[0])) titulosPagina.set(s.dias[0], titulo);
+    const fotos = s.rutas.map((r) => porRuta.get(r)).filter((f): f is FotoAlbum => Boolean(f) && !usadas.has(f!));
+    if (!fotos.length) continue;
+    if (fotos.length >= min) {
+      fotos.forEach((f) => usadas.add(f));
+      const tipoId = { viaje: 'viaje', excursión: 'excursion', salida: 'salida', racha: 'racha' }[s.tipo];
+      albumes.push(album({ tipo: s.tipo, titulo, fotos }, opciones, idLibre(`${tipoId}-${s.dias[0]}`)));
+    } else if (s.tipo === 'viaje' || s.tipo === 'excursión') {
+      const año = s.dias[0].slice(0, 4);
+      pequeñas.set(año, [...(pequeñas.get(año) ?? []), ...fotos]);
+    }
+    // Una salida de Google Fotos o una racha pequeña se queda en su álbum del año, con su título de página.
+  }
+  for (const [año, fotos] of pequeñas) {
+    if (fotos.length < min) continue;
+    fotos.forEach((f) => usadas.add(f));
+    albumes.push(album({ tipo: 'salidas', titulo: `Viajes y excursiones de ${año}`, fotos }, opciones, idLibre(`salidas-${año}`)));
+  }
+
+  // Días especiales (con lo que no ha ido a una salida).
+  const porDia = new Map<string, FotoAlbum[]>();
+  for (const f of elegidas) if (!usadas.has(f)) porDia.set(f.dia, [...(porDia.get(f.dia) ?? []), f]);
   for (const [dia, fotos] of [...porDia].sort(([a], [b]) => a.localeCompare(b))) {
     if (fotos.length < min) continue;
     fotos.forEach((f) => usadas.add(f));
@@ -254,16 +329,42 @@ export function proponerAlbumes(elegidas: readonly FotoAlbum[], opciones: Opcion
   cerrarPocos();
 
   // 4. Grupos propios: no quitan fotos a los demás álbumes.
-  const porRuta = new Map(elegidas.map((f) => [f.ruta, f]));
   (extras.grupos ?? []).forEach((g, i) => {
     const fotos = [...new Set(g.fotos)].map((r) => porRuta.get(r)).filter((f): f is FotoAlbum => Boolean(f));
     if (fotos.length >= min) albumes.push(album({ tipo: 'grupo', titulo: g.nombre.trim() || `Grupo ${i + 1}`, fotos }, opciones, `grupo-${i + 1}`));
   });
 
-  // Por fechas; los grupos propios, al final.
+  // Álbumes temáticos de Google Fotos (abarcan mucho tiempo): tampoco quitan fotos.
+  tematicos.forEach((t, i) => {
+    const fotos = [...new Set(t.rutas)].map((r) => porRuta.get(r)).filter((f): f is FotoAlbum => Boolean(f));
+    if (fotos.length >= min) albumes.push(album({ tipo: 'google', titulo: mayuscula(t.nombre), fotos }, opciones, `google-${i + 1}`));
+  });
+
+  // 5. Álbumes hechos a mano: tampoco quitan fotos a los demás.
+  (extras.propios ?? []).forEach((p, i) => {
+    const fotos = [...new Map(p.fotos.map((f) => [f.ruta, f])).values()];
+    if (!fotos.length) return;
+    const a = album({ tipo: 'propio', titulo: p.nombre.trim() || `Álbum ${i + 1}`, fotos }, { min: 1, max: Infinity }, `propio-${i + 1}`);
+    a.avisos.push(...(p.avisos ?? []));
+    albumes.push(a);
+  });
+
+  // Títulos de página: el nombre de cada salida en el día que empieza, en el álbum donde caiga ese día
+  // (menos en el álbum de la propia salida, que ya lo lleva de título).
+  const diaDe = new Map(elegidas.map((f) => [f.ruta, f.dia]));
+  for (const a of albumes) {
+    for (const r of [...a.fotos, ...a.reserva]) {
+      const d = diaDe.get(r);
+      const t = d && titulosPagina.get(d);
+      if (t && t !== a.titulo) a.titulosPagina[d] = t;
+    }
+  }
+
+  // Primero los hechos a mano; después, por fechas; los grupos propios y los temáticos, al final.
+  const orden = (a: Album) => (a.tipo === 'propio' ? 0 : a.tipo === 'grupo' || a.tipo === 'google' ? 2 : 1);
   return albumes.sort(
     (a, b) =>
-      Number(a.tipo === 'grupo') - Number(b.tipo === 'grupo') ||
+      orden(a) - orden(b) ||
       a.desde.localeCompare(b.desde) ||
       a.hasta.localeCompare(b.hasta) ||
       a.id.localeCompare(b.id),
