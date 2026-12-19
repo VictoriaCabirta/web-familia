@@ -6,6 +6,7 @@ Un reto nuevo cada día: acertijos, adivinanzas, problemas, preguntas trampa y r
 
 **Documentación:** las explicaciones más largas (cómo funciona cada parte, decisiones y resultados) están en la carpeta [documentacion/](documentacion/):
 
+- [Guía de comandos](documentacion/guia-de-comandos.md): todos los comandos, para qué sirve cada uno y en qué orden ejecutarlos después de borrar fotos, añadir descripciones, marcar favoritas o añadir fotos.
 - [Calendario de fotos](documentacion/calendario-de-fotos.md): ordenar, revisar y corregir las fotos paso a paso (descripciones, fechas, grupos).
 - [Análisis con IA local](documentacion/ia-local.md): qué hace la IA con las fotos, dónde se ejecuta y qué aprende.
 - [Guía para entrenar la IA](documentacion/GUIA-IA.md): opciones para que agrupe mejor, su estado y cómo probarlas.
