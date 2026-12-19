@@ -2,7 +2,7 @@
 
 Esta guía dice qué formas hay de enseñar a la IA local a agrupar mejor las fotos, en qué punto está cada una, y qué hacer para probarla y decidir si se pasa a la siguiente. Se va probando de una en una, en orden. Las de la parte «Futuras» se preparan cuando las anteriores se queden cortas.
 
-Cómo se ejecuta cada comando: [README.md › Comandos](README.md#comandos). Cómo funciona la IA y qué hace con las fotos: [README.md › Análisis con IA local](README.md#análisis-con-ia-local-opcional).
+Cómo se ejecuta cada comando: [README.md › Comandos](../README.md#comandos). Cómo funciona la IA y qué hace con las fotos: [Análisis con IA local](ia-local.md).
 
 ## Estado
 
@@ -14,7 +14,7 @@ Cómo se ejecuta cada comando: [README.md › Comandos](README.md#comandos). Có
 | 4 | Referencias que aprenden de «sí es / no es» | Futura | Cuando se use la 2 y tenga fallos |
 | 5 | Una «lente» propia sobre CLIP | Futura | Cuando haya unos cientos de decisiones |
 | 6 | Ajustar el propio CLIP (fine-tuning o LoRA) | Futura, último recurso | Solo si la 3, la 4 y la 5 no bastan |
-| – | Reconocer caras | Descartada | Guarda datos biométricos de la familia sin su permiso |
+| – | Reconocer caras | Hecha (19-dic-2026), falta probarla con las fotos de la familia | Solo para los álbumes por personas: `npm run buscar-personas`, que pide permiso cada vez y no guarda ni aprende nada de las caras. [Condiciones y uso](albumes-para-imprimir.md#álbumes-por-personas-reconocimiento-de-caras) |
 
 Cuando pruebes una opción, cambia su estado aquí y apunta el resultado en el [registro](#registro-de-pruebas).
 

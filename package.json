@@ -16,13 +16,20 @@
     "ver-calendario": "node --permission --allow-addons --allow-fs-read=* --allow-fs-write=./privado --import ./scripts/sin-red.ts scripts/ver-calendario.ts",
     "escribir-en-fotos": "node --permission --allow-addons --allow-fs-read=* --allow-fs-write=./privado --import ./scripts/sin-red.ts scripts/escribir-en-fotos.ts",
     "guardar-decisiones": "node --permission --allow-fs-read=* --allow-fs-write=./privado --import ./scripts/sin-red.ts scripts/guardar-decisiones.ts",
+    "proponer-albumes": "node --permission --allow-addons --allow-fs-read=* --allow-fs-write=./privado --import ./scripts/sin-red.ts scripts/proponer-albumes.ts",
+    "album": "node --permission --allow-addons --allow-fs-read=* --allow-fs-write=./privado --import ./scripts/sin-red.ts scripts/album.ts",
+    "maquetar-album": "node --permission --allow-addons --allow-fs-read=* --allow-fs-write=./privado --import ./scripts/sin-red.ts scripts/maquetar-album.ts",
+    "borrar-en-google": "node --permission --allow-fs-read=* --allow-fs-write=./privado --import ./scripts/sin-red.ts scripts/borrar-en-google.ts",
     "actualizar-fotos": "npm run ordenar-fotos && npm run revisar-fotos && npm run ver-calendario",
-    "descargar-modelo": "node scripts/descargar-modelo.ts"
+    "descargar-modelo": "node scripts/descargar-modelo.ts",
+    "descargar-modelo-caras": "node --permission --allow-fs-read=* --allow-fs-write=./privado scripts/descargar-modelo-caras.ts",
+    "buscar-personas": "node --permission --allow-addons --allow-fs-read=* --allow-fs-write=./privado --import ./scripts/sin-red.ts scripts/buscar-personas.ts"
   },
   "devDependencies": {
     "@huggingface/transformers": "^4.3.2",
     "@types/node": "^26.6.12",
     "exifr": "^7.1.3",
+    "onnxruntime-web": "^1.31.1",
     "sharp": "^0.35.6",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",

@@ -4,6 +4,10 @@
 //
 //   npm run descargar-modelo
 //   npm run descargar-modelo -- --modelo Xenova/clip-vit-base-patch16
+//
+// Primero se carga onnxruntime-web (ver ort-sin-telemetria.ts): onnxruntime-node, con telemetría
+// en Windows, no se carga tampoco aquí.
+import './ort-sin-telemetria.ts';
 import {
   AutoProcessor,
   AutoTokenizer,

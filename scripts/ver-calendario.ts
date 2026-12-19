@@ -6,7 +6,8 @@
 //   - marcar favoritas: salen en su propio calendario y no se pueden marcar para borrar
 //     (tampoco desde revisar-fotos, si el navegador comparte los datos entre las dos páginas);
 //   - marcar para borrar y generar una orden de PowerShell que las manda a la papelera;
-//   - crear grupos propios (álbumes) y añadirles fotos;
+//   - crear grupos propios y añadirles fotos; un grupo puede ser un álbum para imprimir
+//     («📖 Crear álbum…»: lo recoge npm run proponer-albumes con la copia de «Exportar»);
 //   - escribir descripciones de fotos, de días y de grupos;
 //   - seleccionar varias fotos y hacer cualquiera de esas cosas con todas a la vez.
 // Todo eso se guarda en el navegador; «Exportar» lo descarga en un .json como copia de seguridad.
@@ -184,6 +185,7 @@ const html = `<!DOCTYPE html>
   .tarjeta-grupo.activo { border-color: #2f5d8a; }
   .tarjeta-grupo .mosaico { position: static; height: 150px; }
   .tarjeta-grupo div.texto { padding: 6px 10px 8px; } .tarjeta-grupo b { display: block; }
+  .es-album { display: inline-block; margin-bottom: 2px; padding: 0 6px; border-radius: 4px; background: #efe6d2; color: #6b4e16; font-size: 12px; }
   .tarjeta-grupo small { color: #777; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .grupo-acciones { display: flex; gap: 6px; flex-wrap: wrap; }
   footer { position: fixed; bottom: 0; left: 0; right: 0; z-index: 5; background: #fff; border-top: 1px solid #ccc; box-shadow: 0 -2px 10px #0001; }
@@ -197,6 +199,8 @@ const html = `<!DOCTYPE html>
   #visor.abierto { display: flex; }
   #v-medio { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 16px 72px 0; }
   #v-medio img, #v-medio video { max-width: 100%; max-height: 100%; object-fit: contain; box-shadow: 0 4px 30px #0008; }
+  #v-medio img, #v-medio video { transition: transform .2s; }
+  #v-izq, #v-der { font-size: 16px; line-height: 1; }
   #v-medio.borrar img { opacity: .55; outline: 4px solid #c0392b; }
   #v-medio p { color: #ccc; }
   .v-flecha { position: absolute; top: 50%; transform: translateY(-50%); width: 52px; height: 52px; border-radius: 50%; border: 0; background: #fff2; color: #fff; font-size: 30px; line-height: 1; }
@@ -255,6 +259,7 @@ const html = `<!DOCTYPE html>
     <button data-acc="borrar">🗑 Marcar para borrar</button>
     <button data-acc="noborrar">Desmarcar</button>
     <select id="a-grupo"></select>
+    <button data-acc="album" title="Hacer un álbum para imprimir con estas fotos (se edita con npm run album)">📖 Crear álbum…</button>
     <button data-acc="quitar-grupo" id="quitar-grupo">Quitar del grupo</button>
     <button data-acc="describir">✎ Describir</button>
     <button data-acc="fecha">📅 Cambiar fecha</button>
@@ -279,8 +284,10 @@ const html = `<!DOCTYPE html>
     <button id="v-borrar">🗑 Borrar</button>
     <button id="v-desc">✎ Describir</button>
     <button id="v-cfecha">📅 Fecha</button>
+    <button id="v-izq" type="button" title="Girar a la izquierda (Mayús+R). Solo para verla: el fichero no cambia">↺</button>
+    <button id="v-der" type="button" title="Girar a la derecha (R). Solo para verla: el fichero no cambia">↻</button>
     <a id="v-abrir" target="_blank">Abrir el original</a>
-    <span><kbd>←</kbd> <kbd>→</kbd> pasar · <kbd>F</kbd> favorita · <kbd>B</kbd> borrar · <kbd>D</kbd> describir · <kbd>C</kbd> cambiar fecha · <kbd>Esc</kbd> cerrar</span>
+    <span><kbd>←</kbd> <kbd>→</kbd> pasar · <kbd>R</kbd> girar · <kbd>F</kbd> favorita · <kbd>B</kbd> borrar · <kbd>D</kbd> describir · <kbd>C</kbd> cambiar fecha · <kbd>Esc</kbd> cerrar</span>
   </div>
 </div>
 <div id="fecha" class="ventana" role="dialog">
@@ -329,6 +336,9 @@ const html = `<!DOCTYPE html>
       ejecuta en PowerShell, en la carpeta del proyecto, primero la prueba (no cambia nada, solo cuenta) y después la de verdad: <button id="x-copiar">Copiar las dos</button></p>
     <code id="x-probar"></code>
     <code id="x-escribir"></code>
+    <p><b>Para los álbumes para imprimir</b> (los grupos marcados con 📖 y las propuestas automáticas), ejecuta estas dos y abre <b>privado/album.html</b>: <button id="x-copiar-albumes">Copiar las dos</button></p>
+    <code id="x-proponer"></code>
+    <code>npm run album</code>
     <p class="nota">Las descripciones de grupos y días van a privado/descripciones.json; las fechas de vídeos y PNG, a privado/fechas-corregidas.json.
       Antes de cambiar una foto se guardan sus metadatos originales: si le quitas el cambio aquí y vuelves a exportar y ejecutar, recupera los de antes.
       Después, para ver el calendario con las fechas nuevas: <b>npm run actualizar-fotos</b> y recarga esta página.</p>
@@ -632,7 +642,7 @@ function pintarGrupos() {
   if (!estado.grupos.length) {
     const v = $('vacio');
     v.hidden = false;
-    v.textContent = 'Aún no hay grupos. Selecciona fotos en el calendario (la casilla de cada foto) y elige «Añadir a grupo → Nuevo grupo…».';
+    v.textContent = 'Aún no hay grupos ni álbumes. Selecciona fotos en el calendario (la casilla de cada foto) y elige «Añadir a grupo → Nuevo grupo…» o «📖 Crear álbum…».';
     det.hidden = true;
     return;
   }
@@ -647,6 +657,7 @@ function pintarGrupos() {
     b.textContent = g.nombre;
     const s = document.createElement('small');
     s.textContent = cuantas(lista) + (g.descripcion ? ' · ' + g.descripcion : '');
+    if (g.album) texto.append(Object.assign(document.createElement('span'), { className: 'es-album', textContent: '📖 Álbum para imprimir' }));
     texto.append(b, s);
     t.append(mosaico(lista), texto);
     cont.append(t);
@@ -659,7 +670,7 @@ function pintarGrupos() {
   const cab = document.createElement('div');
   cab.className = 'cabecera';
   const h = document.createElement('h3');
-  h.textContent = g.nombre;
+  h.textContent = (g.album ? '📖 ' : '') + g.nombre;
   const nota = document.createElement('span');
   nota.className = 'nota';
   const perdidas = g.fotos.length - lista.length;
@@ -676,6 +687,13 @@ function pintarGrupos() {
       if (t !== null) { g.descripcion = t; cambio(); }
     }),
     botonSeleccionarTodas(lista),
+    boton(g.album ? 'Ya no es un álbum' : '📖 Hacer álbum', g.album
+      ? 'Sigue siendo un grupo, pero no saldrá como álbum para imprimir'
+      : 'Sale como álbum para imprimir con todas sus fotos (npm run proponer-albumes con la copia de «Exportar»)', () => {
+      g.album = !g.album || undefined;
+      cambio();
+      aviso(g.album ? '«' + g.nombre + '» es ahora un álbum. ' + PASOS_ALBUM : '«' + g.nombre + '» ya no es un álbum.');
+    }),
     boton('Eliminar el grupo', 'Las fotos no se borran: solo desaparece el grupo', () => {
       if (!confirm('¿Eliminar el grupo «' + g.nombre + '»? Las fotos no se borran.')) return;
       estado.grupos = estado.grupos.filter((x) => x !== g);
@@ -778,7 +796,7 @@ function pintarPie() {
   $('quitar-grupo').hidden = !(vista === 'grupos' && grupoAbierto);
   const s = $('a-grupo');
   s.replaceChildren();
-  s.append(new Option('Añadir a grupo…', ''), ...estado.grupos.map((g) => new Option(g.nombre, g.id)), new Option('+ Nuevo grupo…', '+nuevo'));
+  s.append(new Option('Añadir a grupo o álbum…', ''), ...estado.grupos.map((g) => new Option((g.album ? '📖 ' : '') + g.nombre, g.id)), new Option('+ Nuevo grupo…', '+nuevo'));
   const marcadas = [...estado.borrar];
   const bytes = marcadas.reduce((t, r) => t + (FOTOS[indicePorRuta.get(r)]?.[7] || 0), 0);
   $('resumen-borrar').textContent = marcadas.length ? n(marcadas.length, 'marcada', 'marcadas') + ' para borrar · ' + Math.round(bytes / 1048576) + ' MB' : '';
@@ -833,6 +851,21 @@ async function añadirAGrupo(lista, id) {
   cambio();
   aviso(n(g.fotos.length - antes, 'foto añadida', 'fotos añadidas') + ' a «' + g.nombre + '»' + (g.fotos.length - antes < lista.length ? ' (las demás ya estaban)' : '') + '.');
 }
+// Un álbum es un grupo con «album: true»: proponer-albumes lo convierte en un álbum con todas sus
+// fotos (las que se pueden imprimir), sin mínimo ni máximo, y el editor (npm run album) lo maqueta.
+const PASOS_ALBUM = 'Para maquetarlo: «Exportar» (arriba) y las órdenes de álbumes que salen.';
+async function crearAlbum(lista) {
+  const dias = [...new Set(lista.map((i) => DIA[i]).filter(Boolean))].sort();
+  const sugerido = dias.length ? (dias.length === 1 ? fechaLarga(dias[0]) : fechaLarga(dias[0]) + ' a ' + fechaLarga(dias.at(-1))) : '';
+  const nombre = await editor('Nombre del álbum (' + n(lista.length, 'foto', 'fotos') + ')', sugerido.charAt(0).toUpperCase() + sugerido.slice(1), true);
+  if (!nombre) return;
+  const g = { id: 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), nombre, descripcion: '', fotos: [...new Set(lista.map(ruta))], album: true };
+  estado.grupos.push(g);
+  const videos = lista.filter((i) => FOTOS[i][4]).length;
+  seleccion.clear();
+  cambio();
+  aviso('Álbum «' + nombre + '» creado con ' + n(g.fotos.length, 'foto', 'fotos') + (videos ? ' (' + n(videos, 'vídeo no se imprime', 'vídeos no se imprimen') + ')' : '') + '. Está en «Grupos». ' + PASOS_ALBUM);
+}
 function quitarDeGrupo(lista) {
   const g = estado.grupos.find((x) => x.id === grupoAbierto);
   if (!g) return;
@@ -852,6 +885,7 @@ for (const b of document.querySelectorAll('#pie-sel button[data-acc]')) {
     else if (acc === 'describir') describir(lista);
     else if (acc === 'fecha') cambiarFecha(lista);
     else if (acc === 'quitar-grupo') quitarDeGrupo(lista);
+    else if (acc === 'album') crearAlbum(lista);
     else if (acc === 'limpiar') { seleccion.clear(); pintarSeleccion(); }
   };
 }
@@ -1032,6 +1066,35 @@ for (const b of document.querySelectorAll('.vistas button')) b.onclick = () => c
 // ── Visor: recorre la lista en orden; en el calendario, al acabar un día sigue con el siguiente ──
 const visor = $('visor');
 let listaVisor = [], posVisor = 0;
+// Girar la foto en el visor: solo para verla mejor, no cambia el fichero ni se guarda.
+// Al girarla 90°, el marco que le toca es el de la pantalla al revés (alto por ancho).
+let giro = { clave: null, grados: 0 };
+function aplicarGiro() {
+  const medio = document.getElementById('v-medio');
+  const m = medio.querySelector('img, video');
+  if (!m) return;
+  m.style.transform = giro.grados ? 'rotate(' + giro.grados + 'deg)' : '';
+  if (giro.grados % 180) {
+    const cs = getComputedStyle(medio);
+    const ancho = medio.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0);
+    const alto = medio.clientHeight - parseFloat(cs.paddingTop || 0) - parseFloat(cs.paddingBottom || 0);
+    m.style.maxWidth = alto + 'px';
+    m.style.maxHeight = ancho + 'px';
+  } else {
+    m.style.maxWidth = '';
+    m.style.maxHeight = '';
+  }
+}
+function girar(grados) {
+  giro.grados = (giro.grados + grados + 360) % 360;
+  aplicarGiro();
+}
+/** Al cambiar de foto, vuelve derecha; si se repinta la misma (p. ej. al marcarla), sigue girada. */
+function giroDe(clave) {
+  if (giro.clave !== clave) giro = { clave, grados: 0 };
+  aplicarGiro();
+}
+window.addEventListener('resize', () => { if (giro.grados % 180) aplicarGiro(); });
 function mostrar() {
   const i = listaVisor[posVisor];
   const f = FOTOS[i];
@@ -1050,6 +1113,7 @@ function mostrar() {
     const sig = FOTOS[listaVisor[posVisor + 1]];
     if (sig && !sig[4]) new Image().src = sig[2];
   }
+  giroDe(i);
   const delDia = DIA[i] && porDia.get(DIA[i]);
   $('v-fecha').textContent = (corregida(i) ? '📅 ' : '') + (DIA[i] ? fechaLarga(DIA[i]) + (HORA[i] ? ' · ' + HORA[i] : '') : f[5]);
   $('v-fecha').title = corregida(i) ? 'Fecha corregida a mano (la de los ficheros: ' + fechaOriginal(i) + ')' : '';
@@ -1093,6 +1157,8 @@ const actual = () => listaVisor[posVisor];
 $('v-ant').onclick = () => mover(-1);
 $('v-sig').onclick = () => mover(1);
 $('v-cerrar').onclick = cerrarVisor;
+$('v-izq').onclick = () => girar(-90);
+$('v-der').onclick = () => girar(90);
 $('v-fav').onclick = () => { ponerFavorita([actual()], !esFav(actual())); mostrar(); };
 $('v-borrar').onclick = () => { marcarBorrar([actual()], !esBorrar(actual())); mostrar(); };
 $('v-desc').onclick = async () => { await describir([actual()]); mostrar(); };
@@ -1129,6 +1195,7 @@ document.addEventListener('keydown', (e) => {
     else if (tecla === 'b') { if (!esFav(actual())) $('v-borrar').click(); else aviso('Es favorita: no se puede marcar para borrar.'); }
     else if (tecla === 'd') $('v-desc').click();
     else if (tecla === 'c') $('v-cfecha').click();
+    else if (tecla === 'r') girar(e.shiftKey ? -90 : 90);
     else return;
   } else if (e.key === 'Escape' && seleccion.size) {
     seleccion.clear();
@@ -1178,10 +1245,12 @@ $('exportar').onclick = () => {
   $('x-nombre').textContent = nombre;
   $('x-probar').textContent = 'npm run escribir-en-fotos -- --datos ' + ruta + ' --probar';
   $('x-escribir').textContent = 'npm run escribir-en-fotos -- --datos ' + ruta;
+  $('x-proponer').textContent = 'npm run proponer-albumes -- --datos ' + ruta;
   $('exportado').classList.add('abierta');
 };
 $('cerrar-exportado').onclick = () => $('exportado').classList.remove('abierta');
 $('x-copiar').onclick = () => navigator.clipboard.writeText($('x-probar').textContent + '\\n' + $('x-escribir').textContent).catch(() => {});
+$('x-copiar-albumes').onclick = () => navigator.clipboard.writeText($('x-proponer').textContent + '\\nnpm run album').catch(() => {});
 $('importar').onclick = () => $('fichero').click();
 $('fichero').onchange = async (e) => {
   const fichero = e.target.files[0];

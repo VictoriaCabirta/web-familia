@@ -285,6 +285,52 @@ export class Decisiones {
   }
 }
 
+/** Copia → principal, de los grupos de repetidas (la principal es la que se queda). */
+export function principalDeCopias(repetidas: readonly { principal: string; copias: readonly string[] }[]): Map<string, string> {
+  const m = new Map<string, string>();
+  for (const r of repetidas) for (const c of r.copias) m.set(c, r.principal);
+  return m;
+}
+
+/**
+ * Las decisiones nombran fotos; si una de esas fotos pasa después a ser copia repetida de otra,
+ * ya no sale en el calendario y la decisión dejaría de contar sin avisar. Aquí cada copia se
+ * cambia por su principal (la misma foto, la que se queda). Lo que deja de tener sentido se
+ * descarta: separar una foto de sí misma, o unir menos de dos fotos distintas.
+ * Las decisiones guardadas no se tocan: se traducen cada vez que se aplican.
+ */
+export function traducirDecisiones<D extends Decision>(
+  decisiones: readonly D[],
+  principalDe: ReadonlyMap<string, string>,
+): { decisiones: D[]; traducidas: number; descartadas: number } {
+  const t = (r: string) => principalDe.get(r) ?? r;
+  const salida: D[] = [];
+  let traducidas = 0;
+  let descartadas = 0;
+  for (const d of decisiones) {
+    const cambia = [d.foto, ...d.fotos].some((r) => r !== undefined && principalDe.has(r));
+    if (d.tipo === 'separar') {
+      if (!d.foto) continue;
+      const foto = t(d.foto);
+      const fotos = [...new Set(d.fotos.map(t))].filter((r) => r !== foto);
+      if (!fotos.length) {
+        descartadas++;
+        continue;
+      }
+      salida.push(cambia ? { ...d, foto, fotos } : d);
+    } else {
+      const fotos = [...new Set(d.fotos.map(t))];
+      if (fotos.length < 2) {
+        descartadas++;
+        continue;
+      }
+      salida.push(cambia ? { ...d, fotos } : d);
+    }
+    if (cambia) traducidas++;
+  }
+  return { decisiones: salida, traducidas, descartadas };
+}
+
 /**
  * Aplica las decisiones a unos grupos (de rutas): une los grupos que tienen fotos que van juntas
  * (y añade las fotos unidas que no estaban en ninguno) y saca de cada grupo las fotos separadas

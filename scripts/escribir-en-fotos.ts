@@ -60,7 +60,7 @@ interface Datos {
   descripciones: Record<string, string>;
   descripcionesDias?: Record<string, string>;
   fechas?: Record<string, string>;
-  grupos: { nombre: string; descripcion?: string; fotos: string[] }[];
+  grupos: { nombre: string; descripcion?: string; fotos: string[]; album?: boolean }[];
 }
 const datos: Datos = await readFile(opciones.datos, 'utf8')
   .then((t) => JSON.parse(t))
@@ -188,7 +188,7 @@ const fechasCorregidas = {
 const descripciones = {
   origen,
   copiaUsada: datos.exportado ?? null,
-  grupos: (datos.grupos ?? []).map((g) => ({ nombre: g.nombre, descripcion: g.descripcion ?? '', fotos: g.fotos.map(relativa) })),
+  grupos: (datos.grupos ?? []).map((g) => ({ nombre: g.nombre, descripcion: g.descripcion ?? '', fotos: g.fotos.map(relativa), album: g.album || undefined })),
   dias: datos.descripcionesDias ?? {},
   fotosNoJpg: Object.fromEntries(
     [...cambiosPorRuta].filter(([r, c]) => !esJpg(r) && c.descripcion).map(([r, c]) => [relativa(r), c.descripcion]),
