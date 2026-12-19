@@ -47,9 +47,13 @@ interface DecisionGuardada {
   fotos: string[];
   fecha?: string;
 }
-const decisionesGuardadas: DecisionGuardada[] = await readFile(join(privado, 'decisiones-grupos.json'), 'utf8')
+const ficheroDecisiones: { decisiones?: DecisionGuardada[]; guardadas?: string[] } | null = await readFile(join(privado, 'decisiones-grupos.json'), 'utf8')
   .then((t) => JSON.parse(t))
-  .then((d) => (d.origen === calendario.origen ? d.decisiones : []), () => []);
+  .then((d) => (d.origen === calendario.origen ? d : null), () => null);
+const decisionesGuardadas: DecisionGuardada[] = ficheroDecisiones?.decisiones ?? [];
+// Fotos «Guardadas» que ya se exportaron (npm run guardar-decisiones): ya están revisadas y no
+// vuelven a salir en sus grupos. Se ven al final de la página, por si se quiere volver a revisarlas.
+const yaGuardadas = new Set<string>(Array.isArray(ficheroDecisiones?.guardadas) ? ficheroDecisiones.guardadas : []);
 
 const huellas: Record<string, { tamaño: number; pixeles: number }> = await readFile(
   join(privado, 'cache-fotos', 'huellas.json'),
@@ -80,11 +84,14 @@ for (const r of calendario.rafagas) r.fotos.forEach((x) => todas.add(x));
 for (const g of calendario.parecidas) g.forEach((x) => todas.add(x));
 const conIa = new Set(todas);
 for (const g of gruposIaVivos) g.forEach((x) => conIa.add(x));
+const guardadasVivas: string[] = [];
+for (const r of yaGuardadas) if (await existe(join(calendario.origen, r))) guardadasVivas.push(r);
+guardadasVivas.forEach((x) => conIa.add(x));
 
 // Si alguna foto ya no está (se borró después de ordenar-fotos), los datos están desfasados.
 // No se genera la página: con datos viejos podría proponer borrar la única copia que queda.
 let desaparecidas = 0;
-for (const ruta of todas) if (!(await existe(join(calendario.origen, ruta)))) desaparecidas++;
+for (const ruta of todas) if (!yaGuardadas.has(ruta) && !(await existe(join(calendario.origen, ruta)))) desaparecidas++;
 if (desaparecidas > 0) {
   console.error(`✗ ${desaparecidas} fotos de calendario-fotos.json ya no existen: los datos son de antes de borrar.`);
   console.error('  Ejecuta: npm run actualizar-fotos (vuelve a ordenar las fotos y rehace las páginas)');
@@ -119,27 +126,41 @@ function tarjeta(ruta: string, papel: 'queda' | 'copia' | 'normal', grupo: strin
 const bloque = (titulo: string, cabecera: string, tarjetas: string[], seccion = '', grupo = '') =>
   `<section${seccion ? ` data-seccion="${seccion}" data-grupo="${grupo}"` : ''}><h3>${esc(titulo)}</h3>${cabecera}<div class="fila">${tarjetas.join('')}</div></section>`;
 
-const secRepetidas = calendario.repetidas.map((r, n) =>
+// Sin las guardadas ya exportadas; un grupo que se queda con menos de dos fotos no sale.
+const quedan = (rutas: string[]) => rutas.filter((r) => !yaGuardadas.has(r));
+const repetidas = calendario.repetidas
+  .map((r) => ({ ...r, principal: yaGuardadas.has(r.principal) ? null : r.principal, copias: quedan(r.copias) }))
+  .filter((r) => (r.principal ? 1 : 0) + r.copias.length > 1);
+const rafagas = calendario.rafagas.map((r) => ({ ...r, fotos: quedan(r.fotos) })).filter((r) => r.fotos.length > 1);
+const parecidas = calendario.parecidas.map(quedan).filter((g) => g.length > 1);
+const gruposIaRevisar = gruposIaVivos.map(quedan).filter((g) => g.length > 1);
+
+const secRepetidas = repetidas.map((r, n) =>
   bloque(
-    `${r.motivo === 'idénticas' ? 'Idénticas' : 'Misma foto (otra copia)'} · ${r.copias.length + 1} ficheros`,
+    `${r.motivo === 'idénticas' ? 'Idénticas' : 'Misma foto (otra copia)'} · ${r.copias.length + (r.principal ? 1 : 0)} ficheros`,
     '',
-    [tarjeta(r.principal, 'queda', `r${n}`), ...r.copias.map((c) => tarjeta(c, 'copia', `r${n}`))],
+    [...(r.principal ? [tarjeta(r.principal, 'queda', `r${n}`)] : []), ...r.copias.map((c) => tarjeta(c, 'copia', `r${n}`))],
   ),
 );
-const secRafagas = [...calendario.rafagas]
+const secRafagas = [...rafagas]
   .sort((a, b) => b.fotos.length - a.fotos.length)
   .map((r, n) =>
     bloque(`${r.dia} · ${r.desde}–${r.hasta} · ${r.fotos.length} fotos`, '', r.fotos.map((f) => tarjeta(f, 'normal', `f${n}`)), 'rafagas', `f${n}`),
   );
-const secParecidas = [...calendario.parecidas]
+const secParecidas = [...parecidas]
   .sort((a, b) => b.length - a.length)
   .map((g, n) => bloque(`${g.length} fotos`, '', g.map((f) => tarjeta(f, 'normal', `p${n}`)), 'parecidas', `p${n}`));
 
-const secIa = [...gruposIaVivos]
+const secIa = [...gruposIaRevisar]
   .sort((a, b) => b.length - a.length)
   .map((g, n) => bloque(`${g.length} fotos`, '', g.map((f) => tarjeta(f, 'normal', `i${n}`)), 'ia', `i${n}`));
 
-const nCopias = calendario.repetidas.reduce((s, r) => s + r.copias.length, 0);
+// Las guardadas ya exportadas, para la lista del final: [ruta completa, miniatura o ''].
+const listaGuardadas = guardadasVivas
+  .sort((a, b) => (fecha.get(a) ?? '').localeCompare(fecha.get(b) ?? '') || a.localeCompare(b))
+  .map((r) => [join(calendario.origen, r), sinMiniatura.has(r) ? '' : nombreMiniatura(r), fecha.get(r)?.trim() || 'sin fecha']);
+
+const nCopias = repetidas.reduce((s, r) => s + r.copias.length, 0);
 
 const html = `<!DOCTYPE html>
 <html lang="es">
@@ -196,6 +217,12 @@ const html = `<!DOCTYPE html>
   #banda-union { position: fixed; top: 0; left: 0; right: 0; z-index: 6; padding: 10px 24px; background: #4b3f8a; color: #fff; display: none; }
   body.uniendo #banda-union { display: block; }
   #decisiones-guardadas li { margin: 4px 0; } #decisiones-guardadas small { color: #777; }
+  #guardadas-fuera .lista { display: flex; flex-wrap: wrap; gap: 8px; }
+  #guardadas-fuera .item { width: 150px; background: #fff; border: 2px solid #a5d6a7; border-radius: 8px; overflow: hidden; font-size: 12px; }
+  #guardadas-fuera .item.volver { border-color: #d39e00; border-style: dashed; }
+  #guardadas-fuera .item img, #guardadas-fuera .item .sin { display: block; width: 150px; height: 110px; object-fit: cover; background: #ddd; }
+  #guardadas-fuera .item div { padding: 4px 6px; display: grid; gap: 3px; }
+  #guardadas-fuera .item button { font-size: 12px; padding: 1px 6px; }
   #orden-decisiones { display: none; position: fixed; top: 15%; left: 50%; transform: translateX(-50%); width: min(760px, 90vw); background: #fff; border: 1px solid #999; border-radius: 10px; padding: 20px; box-shadow: 0 8px 40px #0004; z-index: 8; }
   #orden-decisiones code { display: block; margin-top: 6px; padding: 8px; background: #f3f3f3; border-radius: 6px; font: 12px monospace; word-break: break-all; user-select: all; }
   footer { position: fixed; bottom: 0; left: 0; right: 0; padding: 12px 24px; background: #fff; border-top: 1px solid #ccc; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
@@ -224,24 +251,27 @@ const html = `<!DOCTYPE html>
 <body>
 <header>
   <h1>Revisar fotos</h1>
-  <div>${esc(calendario.origen)} · ${nCopias} copias repetidas, ${calendario.rafagas.length} ráfagas, ${calendario.parecidas.length} grupos de parecidas.
+  <div>${esc(calendario.origen)} · ${nCopias} copias repetidas, ${rafagas.length} ráfagas, ${parecidas.length} grupos de parecidas${guardadasVivas.length ? ` · ${guardadasVivas.length} fotos guardadas ya no salen (lista al final)` : ''}.
   Pulsa una miniatura para abrir el original. Las copias repetidas vienen marcadas para borrar; revisa y cambia lo que quieras.</div>
 </header>
-<details open data-nombre="Repetidas"><summary><h2>Repetidas (${calendario.repetidas.length} grupos)</h2>
+<details open data-nombre="Repetidas"><summary><h2>Repetidas (${repetidas.length} grupos)</h2>
 <p>Se queda la de más resolución y mejor fecha; las demás son copias del mismo fichero o de la misma foto.</p></summary>
 <div class="grupos">${secRepetidas.join('\n')}</div></details>
-<details data-nombre="Ráfagas"><summary><h2>Ráfagas (${calendario.rafagas.length})</h2>
+<details data-nombre="Ráfagas"><summary><h2>Ráfagas (${rafagas.length})</h2>
 <p>Fotos distintas hechas con pocos segundos de diferencia. Ninguna viene marcada: elige tú si sobra alguna.</p></summary>
 <div class="grupos">${secRafagas.join('\n')}</div></details>
-<details data-nombre="Parecidas"><summary><h2>Parecidas (${calendario.parecidas.length} grupos)</h2>
+<details data-nombre="Parecidas"><summary><h2>Parecidas (${parecidas.length} grupos)</h2>
 <p>Encuadre muy parecido en otro momento, o la misma imagen con algo añadido. Ninguna viene marcada.</p></summary>
 <div class="grupos">${secParecidas.join('\n')}</div></details>
-${gruposIaVivos.length ? `<details data-nombre="Parecidas (IA)"><summary><h2>Parecidas (IA) (${gruposIaVivos.length} grupos)</h2>
+${gruposIaRevisar.length ? `<details data-nombre="Parecidas (IA)"><summary><h2>Parecidas (IA) (${gruposIaRevisar.length} grupos)</h2>
 <p>Grupos que hizo la IA local (npm run analizar-fotos) por lo que sale en las fotos, ajustada con tus decisiones. Corrígelos igual: cada «No es del grupo» o «Unir con…» le enseña.</p></summary>
 <div class="grupos">${secIa.join('\n')}</div></details>` : ''}
 <details id="decisiones-guardadas"${decisionesGuardadas.length ? '' : ' hidden'}><summary><h2>Decisiones guardadas (${decisionesGuardadas.length})</h2>
 <p>Separaciones y uniones que ya se aplican al ordenar. «Olvidar» la deshace la próxima vez que guardes las decisiones.</p></summary>
 <ul id="lista-decisiones"></ul></details>
+<details id="guardadas-fuera"${listaGuardadas.length ? '' : ' hidden'}><summary><h2>Guardadas que ya no salen (${listaGuardadas.length})</h2>
+<p>Fotos que guardaste y exportaste: ya están revisadas y no salen en sus grupos. «Volver a revisar» las devuelve la próxima vez que exportes.</p></summary>
+<div class="lista" id="lista-guardadas"></div></details>
 <div id="banda-union">Elige el grupo con el que unirlo: pulsa «Unir aquí» en otro grupo de la misma sección. <button id="cancelar-union">Cancelar (Esc)</button></div>
 <div id="nota" hidden></div>
 <footer>
@@ -258,12 +288,12 @@ ${gruposIaVivos.length ? `<details data-nombre="Parecidas (IA)"><summary><h2>Par
   <span id="resumen"></span><span id="aviso" class="aviso"></span>
   <button id="generar">Mandar las marcadas a la papelera…</button>
   <span id="resumen-decisiones"></span>
-  <button id="guardar-decisiones">Guardar las decisiones…</button>
+  <button id="guardar-decisiones" title="Las decisiones de separar y unir, y las fotos guardadas (que dejarán de salir aquí)">Exportar decisiones y guardadas…</button>
 </footer>
 <div id="orden-decisiones">
-  <b>Guardar <span id="n-decisiones"></span></b> (separar fotos de un grupo, unir grupos). Así, al volver a ordenar, los grupos salen como has decidido.
+  <b>Exportar <span id="n-decisiones"></span></b>. Así, al volver a ordenar, los grupos salen como has decidido, y las fotos guardadas ya no salen en esta página (quedan en la lista del final).
   <ol>
-    <li><button id="descargar-decisiones">Descargar las decisiones</button> <span id="nombre-decisiones"></span></li>
+    <li><button id="descargar-decisiones">Descargar</button> <span id="nombre-decisiones"></span></li>
     <li>En PowerShell, en la carpeta del proyecto, ejecuta estas dos órdenes <button id="copiar-decisiones">Copiar las dos</button>
       <code id="comando-decisiones"></code>
       <code>npm run actualizar-fotos</code>
@@ -322,6 +352,11 @@ for (const f of figuras) {
 // Se guarda la foto (el fichero): si sale en varias secciones, se guarda en todas.
 const CLAVE_GUARDADAS = CLAVE + ':guardadas';
 const guardadas = new Set(JSON.parse(localStorage.getItem(CLAVE_GUARDADAS) || '[]'));
+// Las ya exportadas (npm run guardar-decisiones) no salen en la página: dejan de estar pendientes.
+// [ruta completa, miniatura, fecha]
+const YA_GUARDADAS = ${JSON.stringify(listaGuardadas).replaceAll('<', '\\u003c')};
+for (const [abs] of YA_GUARDADAS) guardadas.delete(abs);
+localStorage.setItem(CLAVE_GUARDADAS, JSON.stringify([...guardadas]));
 const destinos = new Map();
 for (const d of document.querySelectorAll('details[data-nombre]')) {
   const g = document.createElement('details');
@@ -367,6 +402,7 @@ function guardar(ruta, si) {
   localStorage.setItem(CLAVE_GUARDADAS, JSON.stringify([...guardadas]));
   localStorage.setItem(CLAVE, JSON.stringify(guardado));
   refrescar();
+  pintarDecisiones(); // las guardadas también se exportan
 }
 function refrescar() {
   // Los grupos que se quedan sin fotos desaparecen; las secciones de guardadas, si están vacías, también.
@@ -566,6 +602,8 @@ const CLAVE_DECISIONES = 'fotos:' + ORIGEN + ':decisiones';
 const pendientes = JSON.parse(localStorage.getItem(CLAVE_DECISIONES) || '{}');
 pendientes.decisiones = (pendientes.decisiones || []).filter((d) => !GUARDADAS_D.some((g) => g.id === d.id)); // ya guardadas
 pendientes.olvidar = (pendientes.olvidar || []).filter((id) => GUARDADAS_D.some((g) => g.id === id));
+// Guardadas ya exportadas que se quieren volver a revisar (rutas completas).
+pendientes.volver = (pendientes.volver || []).filter((abs) => YA_GUARDADAS.some((g) => g[0] === abs));
 const guardarPendientes = () => localStorage.setItem(CLAVE_DECISIONES, JSON.stringify(pendientes));
 guardarPendientes();
 const nuevoId = () => 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -679,16 +717,44 @@ function pintarDecisiones() {
     if (olvidar) li.append(' ', Object.assign(document.createElement('small'), { textContent: 'se olvidará al guardar' }));
     return li;
   }));
-  const n = pendientes.decisiones.length + pendientes.olvidar.length;
-  document.getElementById('resumen-decisiones').textContent = n ? n + (n === 1 ? ' decisión pendiente de guardar' : ' decisiones pendientes de guardar') : '';
-  document.getElementById('guardar-decisiones').hidden = !n;
+  const lg = document.getElementById('lista-guardadas');
+  lg.replaceChildren(...YA_GUARDADAS.map(([abs, mini, cuando]) => {
+    const item = document.createElement('div');
+    const volver = pendientes.volver.includes(abs);
+    item.className = 'item' + (volver ? ' volver' : '');
+    item.append(mini ? Object.assign(document.createElement('img'), { src: 'cache-fotos/miniaturas/' + mini, alt: '', loading: 'lazy' })
+      : Object.assign(document.createElement('div'), { className: 'sin' }));
+    const pie = document.createElement('div');
+    pie.append(Object.assign(document.createElement('span'), { textContent: cuando, title: abs }));
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: volver ? 'No volver' : 'Volver a revisar' });
+    b.onclick = () => {
+      volver ? pendientes.volver.splice(pendientes.volver.indexOf(abs), 1) : pendientes.volver.push(abs);
+      guardarPendientes();
+      pintarDecisiones();
+    };
+    pie.append(b);
+    if (volver) pie.append(Object.assign(document.createElement('small'), { textContent: 'volverá a su grupo al exportar' }));
+    item.append(pie);
+    return item;
+  }));
+  const partes = pendiente();
+  document.getElementById('resumen-decisiones').textContent = partes.length ? enLista(partes) + ' sin exportar' : '';
+  document.getElementById('guardar-decisiones').hidden = !partes.length;
+}
+const enLista = (xs) => (xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' y ' + xs.at(-1));
+function pendiente() {
+  const nd = pendientes.decisiones.length + pendientes.olvidar.length, ng = guardadas.size, nv = pendientes.volver.length;
+  const partes = [];
+  if (nd) partes.push(nd + (nd === 1 ? ' decisión' : ' decisiones'));
+  if (ng) partes.push(ng + (ng === 1 ? ' foto guardada' : ' fotos guardadas'));
+  if (nv) partes.push(nv + (nv === 1 ? ' foto para volver a revisar' : ' fotos para volver a revisar'));
+  return partes;
 }
 let nombreDecisiones = '';
 document.getElementById('guardar-decisiones').onclick = () => {
   const t = new Date(), d = (x) => String(x).padStart(2, '0');
   nombreDecisiones = 'decisiones-grupos-' + t.getFullYear() + d(t.getMonth() + 1) + d(t.getDate()) + '-' + d(t.getHours()) + d(t.getMinutes()) + d(t.getSeconds()) + '.json';
-  const n = pendientes.decisiones.length + pendientes.olvidar.length;
-  document.getElementById('n-decisiones').textContent = n + (n === 1 ? ' decisión' : ' decisiones');
+  document.getElementById('n-decisiones').textContent = enLista(pendiente());
   document.getElementById('nombre-decisiones').textContent = nombreDecisiones;
   document.getElementById('comando-decisiones').textContent = 'npm run guardar-decisiones -- --datos "$((New-Object -ComObject Shell.Application).NameSpace(' + "'shell:Downloads'" + ').Self.Path)\\\\' + nombreDecisiones + '"';
   document.getElementById('orden-decisiones').style.display = 'block';
@@ -696,7 +762,9 @@ document.getElementById('guardar-decisiones').onclick = () => {
 document.getElementById('descargar-decisiones').onclick = () => {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify({ tipo: 'decisiones-grupos', version: 1, origen: ORIGEN, exportado: new Date().toISOString(),
-    decisiones: pendientes.decisiones, olvidar: pendientes.olvidar }, null, 2)], { type: 'application/json' }));
+    decisiones: pendientes.decisiones, olvidar: pendientes.olvidar,
+    // Fotos guardadas (dejan de salir en esta página) y las que vuelven a revisarse.
+    guardadas: [...guardadas].map(relativa), volverARevisar: pendientes.volver.map(relativa) }, null, 2)], { type: 'application/json' }));
   a.download = nombreDecisiones;
   a.click();
 };
