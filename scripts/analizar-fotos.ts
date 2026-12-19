@@ -4,7 +4,8 @@
 // Todo lo demás (ordenar, revisar, calendario) funciona sin IA.
 //
 // CLIP es un modelo de OpenAI de pesos abiertos; se ejecuta en este ordenador con la red
-// bloqueada (scripts/sin-red.ts) y sin telemetría. Aprende de las decisiones de la página de
+// bloqueada (scripts/sin-red.ts) y con onnxruntime-web en WebAssembly, sin telemetría
+// (scripts/ort-sin-telemetria.ts: onnxruntime-node no se carga). Aprende de las decisiones de la página de
 // revisar (separar, unir) un ajuste pequeño (src/lib/ia-grupos.ts) que se queda en privado/.
 //
 // Antes: `npm run descargar-modelo` (una vez, con red, sin tocar ninguna foto)
@@ -75,7 +76,8 @@ DÓNDE SE EJECUTA
 QUÉ IA
   CLIP (${MODELO}), un modelo de pesos abiertos de OpenAI, descargado antes con
   «npm run descargar-modelo» (ese paso no toca ninguna foto). Funciona con transformers.js
-  y onnxruntime, con la telemetría desactivada. El modelo no cambia: no se reentrena.
+  y onnxruntime-web en WebAssembly, que no tiene telemetría ni puede llegar al sistema
+  (onnxruntime-node, que sí la tiene en Windows, no se carga). El modelo no cambia: no se reentrena.
 
 CÓMO TRABAJA
   Lee cada foto (y un fotograma de cada vídeo, si hay ffmpeg), la reduce en memoria a 448 px
@@ -145,8 +147,9 @@ if (respuesta !== 'sí' && respuesta !== 'si') {
   process.exit(0);
 }
 
-// La librería de IA no se carga hasta tener permiso. Sin conexión y sin telemetría.
-process.env.ORT_DISABLE_TELEMETRY = '1';
+// La librería de IA no se carga hasta tener permiso. Sin conexión y sin telemetría: antes que
+// transformers.js se carga onnxruntime-web, y onnxruntime-node queda redirigido (no se carga).
+const { MOTOR_ONNX, sinOnnxruntimeNode } = await import('./ort-sin-telemetria.ts');
 const { AutoProcessor, AutoTokenizer, CLIPTextModelWithProjection, CLIPVisionModelWithProjection, RawImage, env } = await import(
   '@huggingface/transformers'
 );
@@ -211,6 +214,12 @@ async function aRawImage(entrada: string | Buffer) {
 console.log(`Cargando ${MODELO} (sin conexión)...`);
 const procesador = await AutoProcessor.from_pretrained(MODELO);
 const vision = await CLIPVisionModelWithProjection.from_pretrained(MODELO);
+// Antes de mirar ninguna foto: la DLL de onnxruntime-node (con telemetría) no puede estar cargada.
+if (!sinOnnxruntimeNode()) {
+  console.error('✗ Se ha cargado onnxruntime-node, que en Windows lleva telemetría: no se sigue. No se ha tocado ninguna imagen.');
+  process.exit(1);
+}
+console.log(`  ✓ IA cargada con ${MOTOR_ONNX} (sin onnxruntime-node ni telemetría)`);
 
 async function vectorDeImagen(imagen: Awaited<ReturnType<typeof aRawImage>>): Promise<Vector> {
   const { image_embeds } = await vision(await procesador(imagen));
@@ -230,12 +239,16 @@ async function vectoresDeTextos(textos: string[]): Promise<Vector[]> {
 
 interface Cache {
   modelo: string;
+  /** Motor con el que se calcularon: con otro, los vectores pueden cambiar un poco y no se mezclan. */
+  motor?: string;
   vectores: Record<string, { tamaño: number; fecha: number; v: string }>;
 }
+const cacheVacia = (): Cache => ({ modelo: MODELO, motor: MOTOR_ONNX, vectores: {} });
 const cache: Cache = await readFile(ficheroCache, 'utf8')
   .then((t) => JSON.parse(t) as Cache)
-  .then((c) => (c.modelo === MODELO ? c : { modelo: MODELO, vectores: {} }))
-  .catch(() => ({ modelo: MODELO, vectores: {} }));
+  .then((c) => (c.modelo === MODELO && c.motor === MOTOR_ONNX ? c : cacheVacia()))
+  .catch(cacheVacia);
+if (!Object.keys(cache.vectores).length) console.log(`  (vectores nuevos con ${MOTOR_ONNX}: la primera vez tarda)`);
 
 const aBase64 = (v: Vector) => Buffer.from(v.buffer, v.byteOffset, v.byteLength).toString('base64');
 const deBase64 = (s: string) => {
