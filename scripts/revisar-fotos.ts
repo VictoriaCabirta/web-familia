@@ -207,6 +207,8 @@ const html = `<!DOCTYPE html>
   #v-medio { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 16px 72px 0; }
   #v-medio img, #v-medio video { max-width: 100%; max-height: 100%; object-fit: contain; box-shadow: 0 4px 30px #0008; }
   #v-medio .aviso-video { color: #ccc; }
+  #v-medio img, #v-medio video { transition: transform .2s; }
+  #v-izq, #v-der { font: 16px/1 system-ui; padding: 4px 10px; }
   .v-flecha { position: absolute; top: 50%; transform: translateY(-50%); width: 52px; height: 52px; border-radius: 50%; border: 0; background: #fff2; color: #fff; font-size: 30px; line-height: 1; }
   .v-flecha:hover { background: #fff4; } .v-flecha:disabled { opacity: .2; cursor: default; }
   #v-ant { left: 12px; } #v-sig { right: 12px; }
@@ -290,8 +292,10 @@ ${gruposIaVivos.length ? `<details data-nombre="Parecidas (IA)"><summary><h2>Par
     <span id="v-pos"></span><span id="v-datos"></span>
     <label><input type="checkbox" id="v-borrar"> <span id="v-borrar-texto">borrar</span></label>
     <button id="v-guardar" type="button">Guardar</button>
+    <button id="v-izq" type="button" title="Girar a la izquierda (Mayús+R). Solo para verla: el fichero no cambia">↺</button>
+    <button id="v-der" type="button" title="Girar a la derecha (R). Solo para verla: el fichero no cambia">↻</button>
     <a id="v-abrir" target="_blank">Abrir el original</a>
-    <span><kbd>←</kbd> <kbd>→</kbd> pasar · <kbd>B</kbd> marcar · <kbd>G</kbd> guardar · <kbd>S</kbd> seleccionar · <kbd>Esc</kbd> cerrar</span>
+    <span><kbd>←</kbd> <kbd>→</kbd> pasar · <kbd>R</kbd> girar · <kbd>B</kbd> marcar · <kbd>G</kbd> guardar · <kbd>S</kbd> seleccionar · <kbd>Esc</kbd> cerrar</span>
   </div>
 </div>
 <script>
@@ -412,6 +416,35 @@ let nombre = '';
 // ── Visor ──
 const visor = document.getElementById('visor');
 let grupoVisor = [], posVisor = 0;
+// Girar la foto en el visor: solo para verla mejor, no cambia el fichero ni se guarda.
+// Al girarla 90°, el marco que le toca es el de la pantalla al revés (alto por ancho).
+let giro = { clave: null, grados: 0 };
+function aplicarGiro() {
+  const medio = document.getElementById('v-medio');
+  const m = medio.querySelector('img, video');
+  if (!m) return;
+  m.style.transform = giro.grados ? 'rotate(' + giro.grados + 'deg)' : '';
+  if (giro.grados % 180) {
+    const cs = getComputedStyle(medio);
+    const ancho = medio.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0);
+    const alto = medio.clientHeight - parseFloat(cs.paddingTop || 0) - parseFloat(cs.paddingBottom || 0);
+    m.style.maxWidth = alto + 'px';
+    m.style.maxHeight = ancho + 'px';
+  } else {
+    m.style.maxWidth = '';
+    m.style.maxHeight = '';
+  }
+}
+function girar(grados) {
+  giro.grados = (giro.grados + grados + 360) % 360;
+  aplicarGiro();
+}
+/** Al cambiar de foto, vuelve derecha; si se repinta la misma (p. ej. al marcarla), sigue girada. */
+function giroDe(clave) {
+  if (giro.clave !== clave) giro = { clave, grados: 0 };
+  aplicarGiro();
+}
+window.addEventListener('resize', () => { if (giro.grados % 180) aplicarGiro(); });
 function mostrar() {
   const f = grupoVisor[posVisor];
   const url = f.querySelector('a').href;
@@ -430,6 +463,7 @@ function mostrar() {
     const sig = grupoVisor[posVisor + 1];
     if (sig && !sig.dataset.video) new Image().src = sig.querySelector('a').href;
   }
+  giroDe(f);
   const etiqueta = f.querySelector('figcaption b');
   document.getElementById('v-pos').textContent = (posVisor + 1) + ' de ' + grupoVisor.length + (etiqueta ? ' · ' + etiqueta.textContent : '') + (seleccion.has(f) ? ' · seleccionada' : '');
   document.getElementById('v-datos').textContent = f.querySelector('figcaption span').textContent;
@@ -484,6 +518,8 @@ for (const f of figuras) {
 document.getElementById('v-ant').onclick = () => mover(-1);
 document.getElementById('v-sig').onclick = () => mover(1);
 document.getElementById('v-cerrar').onclick = cerrarVisor;
+document.getElementById('v-izq').onclick = () => girar(-90);
+document.getElementById('v-der').onclick = () => girar(90);
 document.getElementById('v-borrar').onchange = alternarMarca;
 document.getElementById('v-guardar').onclick = guardarEnVisor;
 visor.addEventListener('click', (e) => { if (e.target === visor || e.target.id === 'v-medio') cerrarVisor(); });
@@ -495,6 +531,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'b' || e.key === 'B') alternarMarca();
   else if (e.key === 'g' || e.key === 'G') guardarEnVisor();
   else if (e.key === 's' || e.key === 'S') { alternarSeleccion(grupoVisor[posVisor], false); mostrar(); }
+  else if (e.key === 'r' || e.key === 'R') girar(e.shiftKey ? -90 : 90);
   else return;
   e.preventDefault();
 });
