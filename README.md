@@ -65,6 +65,8 @@ Ver [Análisis con IA local](documentacion/ia-local.md). Para enseñarle a agrup
 |---|---|
 | `npm run descargar-modelo` | Descarga el modelo CLIP una vez. Es el único paso con red y no lee ninguna foto. |
 | `npm run analizar-fotos` | Agrupa las parecidas con la IA y aprende de las decisiones de separar y unir. Avisa antes de empezar, comprueba que no hay red y pide «sí». Lo aprendido se queda en `privado/ia/`. |
+| `npm run descargar-modelo-caras` | Descarga una vez los modelos de caras (YuNet y SFace, de OpenCV). Es el único paso con red y no lee ninguna foto. |
+| `npm run buscar-personas` | Busca a las personas de `privado/referencias-caras/<nombre>/` en las fotos de los álbumes, para los álbumes por personas. Pide permiso cada vez, no guarda ni aprende nada de las caras: solo la lista de fotos de cada persona. Ver [Álbumes por personas](documentacion/albumes-para-imprimir.md#álbumes-por-personas-reconocimiento-de-caras). |
 
 ### Ciclo habitual con las fotos
 
@@ -144,7 +146,9 @@ Se ejecuta sin conexión y sin IA. Cómo usarlo paso a paso (ordenar, revisar, e
 
 ### Análisis con IA local (opcional)
 
-`analizar-fotos` es **la única parte que usa IA con las fotos**: todo lo demás funciona sin IA. Usa CLIP en local, sin conexión y con aviso previo, según la norma de los proyectos privados. Cómo funciona, qué hace con las fotos y qué aprende: **[documentacion/ia-local.md](documentacion/ia-local.md)**. Qué opciones hay para entrenarla y cómo probarlas: **[documentacion/GUIA-IA.md](documentacion/GUIA-IA.md)**.
+`analizar-fotos` y `buscar-personas` son **las únicas partes que usan IA con las fotos**: todo lo demás funciona sin IA. `analizar-fotos` usa CLIP en local, sin conexión y con aviso previo, según la norma de los proyectos privados. Cómo funciona, qué hace con las fotos y qué aprende: **[documentacion/ia-local.md](documentacion/ia-local.md)**. Qué opciones hay para entrenarla y cómo probarlas: **[documentacion/GUIA-IA.md](documentacion/GUIA-IA.md)**.
+
+`buscar-personas` reconoce caras para los álbumes por personas, solo con las condiciones que se decidieron: pide permiso en cada ejecución, se ejecuta en local y sin conexión, no aprende y no guarda nada de las caras (solo la lista de fotos de cada persona). Usa onnxruntime-web en WebAssembly, sin telemetría. Cómo se usa y por qué así: **[documentacion/albumes-para-imprimir.md](documentacion/albumes-para-imprimir.md#álbumes-por-personas-reconocimiento-de-caras)**.
 
 ## Álbumes para imprimir (en desarrollo)
 

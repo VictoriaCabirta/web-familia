@@ -292,7 +292,11 @@ const propios = propiosDef.map((g) => {
   return { nombre: g.nombre, fotos: fotos.map(({ bajaCalidad: _, ...f }) => f), avisos };
 });
 const kmFuera = numero('km-fuera', opciones['km-fuera']);
-const albumes = proponerAlbumes(elegidas, { min, max, salidas: { kmFuera } }, { titulosDias, grupos, propios });
+// Personas: las listas de fotos de buscar-personas (reconocimiento de caras en local), si las hay.
+const personas: { nombre: string; fotos: string[] }[] = await readFile(join(privado, 'albumes', 'personas.json'), 'utf8')
+  .then((t) => JSON.parse(t))
+  .then((d) => (d.tipo === 'personas' && d.origen === origen && Array.isArray(d.personas) ? d.personas : []), () => []);
+const albumes = proponerAlbumes(elegidas, { min, max, salidas: { kmFuera } }, { titulosDias, grupos, propios, personas });
 const porRuta = new Map<string, FotoAlbum>([...utiles, ...paraPropios.values()].map((f) => [f.ruta, f]));
 
 const conPie = (ruta: string) => {
@@ -355,7 +359,7 @@ const miniatura = (ruta: string, clase = '') =>
   `<a href="${esc(pathToFileURL(completa(ruta)).href)}" target="_blank">` +
   (sinMiniatura.has(ruta) ? `<span class="sin ${clase}">sin miniatura</span>` : `<img class="${clase}" loading="lazy" src="cache-fotos/miniaturas/${nombreMiniatura(ruta)}" alt="">`) +
   '</a>';
-const TIPOS: Record<string, string> = { día: 'Día especial', año: 'Año', años: 'Varios años', estación: 'Estación', meses: 'Meses', resto: 'Resto del año', grupo: 'Grupo propio', propio: 'Hecho a mano (calendario)', viaje: 'Viaje', excursión: 'Excursión', salida: 'Álbum de Google Fotos', racha: 'Días seguidos con muchas fotos', salidas: 'Viajes y excursiones', google: 'Álbum temático de Google Fotos' };
+const TIPOS: Record<string, string> = { día: 'Día especial', año: 'Año', años: 'Varios años', estación: 'Estación', meses: 'Meses', resto: 'Resto del año', grupo: 'Grupo propio', propio: 'Hecho a mano (calendario)', viaje: 'Viaje', excursión: 'Excursión', salida: 'Álbum de Google Fotos', racha: 'Días seguidos con muchas fotos', salidas: 'Viajes y excursiones', google: 'Álbum temático de Google Fotos', persona: 'Persona' };
 const rango = (a: { desde: string; hasta: string }) => (a.desde === a.hasta ? fechaLarga(a.desde) : `del ${fechaLarga(a.desde)} al ${fechaLarga(a.hasta)}`);
 
 const html = `<!DOCTYPE html>
@@ -441,6 +445,7 @@ console.log(`  una por ráfaga o parecidas: ${elegidas.length} (${utiles.length 
 console.log(`  nitidez (p10 / p25 / mediana): ${r1(percentil(nitideces, 10))} / ${r1(percentil(nitideces, 25))} / ${r1(percentil(nitideces, 50))} · umbral ${umbrales.nitidez}`);
 console.log(`  megapíxeles (p10 / p25 / mediana): ${r1(percentil(mp, 10))} / ${r1(percentil(mp, 25))} / ${r1(percentil(mp, 50))} · umbral ${umbrales.megapixeles}`);
 console.log(`  para viajes y salidas: ${elegidas.filter((f) => f.lugar).length} con GPS (hace falta en al menos 5 días para saber dónde está casa) · ${elegidas.filter((f) => f.albumes?.length).length} en álbumes de Google Fotos`);
+if (personas.length) console.log(`  personas (de buscar-personas): ${personas.length}, que salen en ${personas.reduce((n, p) => n + p.fotos.length, 0)} fotos en total`); // sin nombres: solo totales
 console.log(`${albumes.length} álbumes: ${[...porTipo].map(([t, n]) => `${t} ${n}`).join(' · ')}`);
 if (propiosDef.length) console.log(`  hechos a mano en el calendario: ${propios.filter((p) => p.fotos.length).length} de ${propiosDef.length}${fueraDePropios.size ? ` · ${fueraDePropios.size} de sus fotos no entran (vídeos, marcadas para borrar, que no existen o no se leen)` : ''}`);
 console.log(`  con avisos: ${albumes.filter((a) => a.avisos.length).length} · fotos en reserva: ${albumes.reduce((n, a) => n + a.reserva.length, 0)}`);

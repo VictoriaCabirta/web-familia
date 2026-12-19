@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deFechas, elegirRepresentantes, type FotoAlbum, proponerAlbumes } from './albumes.ts';
+import { deFechas, elegirRepresentantes, type FotoAlbum, proponerAlbumes, trozosPorAños } from './albumes.ts';
 
 let n = 0;
 const foto = (dia: string, extra: Partial<FotoAlbum> = {}): FotoAlbum => ({
@@ -215,5 +215,29 @@ describe('salidas en las propuestas', () => {
     expect(deFechas('2019-08-10', '2019-08-12')).toBe('del 10 al 12 de agosto de 2019');
     expect(deFechas('2019-07-30', '2019-08-02')).toBe('del 30 de julio al 2 de agosto de 2019');
     expect(deFechas('2019-12-30', '2020-01-02')).toBe('del 30 de diciembre de 2019 al 2 de enero de 2020');
+  });
+});
+
+describe('personas', () => {
+  it('un álbum por persona con bastantes fotos, sin quitar fotos a los demás', () => {
+    const fotos = delMes(2019, 5, 15);
+    const albumes = proponerAlbumes(fotos, opciones, { personas: [{ nombre: 'Ana', fotos: fotos.slice(0, 12).map((f) => f.ruta) }, { nombre: 'Luis', fotos: [fotos[0].ruta] }] });
+    expect(albumes.map((a) => [a.tipo, a.titulo, a.fotos.length])).toEqual([
+      ['año', 'Álbum de 2019', 15],
+      ['persona', 'Ana', 12],
+    ]);
+  });
+  it('si pasa del máximo, se parte por años seguidos', () => {
+    const fotos = [...delMes(2017, 5, 20), ...delMes(2018, 5, 8), ...delMes(2019, 5, 25)];
+    const albumes = proponerAlbumes(fotos, opciones, { personas: [{ nombre: 'Ana', fotos: fotos.map((f) => f.ruta) }] }).filter((a) => a.tipo === 'persona');
+    expect(albumes.map((a) => [a.titulo, a.fotos.length])).toEqual([
+      ['Ana: 2017 a 2018', 28],
+      ['Ana: 2019', 25],
+    ]);
+    expect(new Set(albumes.map((a) => a.id)).size).toBe(2);
+  });
+  it('trozosPorAños: un año que no cabe va solo', () => {
+    const fotos = [...delMes(2017, 5, 5), ...delMes(2018, 5, 28), ...delMes(2018, 6, 10), ...delMes(2019, 5, 5)];
+    expect(trozosPorAños(fotos, 30).map((t) => t.length)).toEqual([5, 38, 5]);
   });
 });

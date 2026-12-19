@@ -2,7 +2,7 @@
 
 Cómo se proponen los álbumes de fotos para imprimir, qué resultado dio la primera ejecución y qué queda por ajustar. El uso del comando está en el [README](../README.md#álbumes-para-imprimir-en-desarrollo).
 
-- Estado: hechas la fase 2 (calidad de las fotos y propuestas por tiempo, con pies de foto), la 3 (editor), la 4 (ficheros para la tienda) y la 5 (viajes, excursiones y salidas). Pendientes: confirmar las medidas con la tienda y hacer una prueba impresa corta; después, personas y el calendario.
+- Estado: hechas la fase 2 (calidad de las fotos y propuestas por tiempo, con pies de foto), la 3 (editor), la 4 (ficheros para la tienda) la 5 (viajes, excursiones y salidas) y la 6 (álbumes por personas, falta probarla con las fotos de la familia). Pendientes: confirmar las medidas con la tienda y hacer una prueba impresa corta; después, el calendario.
 - Impresión: en una tienda de fotos local, con un USB. No se sube nada a internet.
 
 ## Cómo se ven las propuestas
@@ -40,7 +40,7 @@ La lógica está en [src/lib/albumes.ts](../src/lib/albumes.ts). Cada álbum tie
    - Si no cabe, se parte en estaciones, y la estación que no cabe, en meses. Después se vuelven a juntar los trozos seguidos que caben juntos.
    - Los trozos que no llegan al mínimo se juntan en «el resto del año». Si ni así llegan, se añaden al trozo más pequeño.
 4. **Años con pocas fotos.** Se juntan con los años de al lado que también tienen pocas («Álbum de 2005 a 2007»). Un año que se queda solo sale con un aviso.
-5. **Grupos propios** de la página del calendario y **álbumes temáticos de Google Fotos**, si llegan al mínimo. Estos no quitan fotos a los demás álbumes.
+5. **Grupos propios** de la página del calendario, **álbumes temáticos de Google Fotos** y **personas** (ver [más abajo](#álbumes-por-personas-reconocimiento-de-caras)), si llegan al mínimo. Estos no quitan fotos a los demás álbumes.
 6. **Álbumes hechos a mano en el calendario** («📖 Crear álbum…»). Salen los primeros, como «Hecho a mano». Llevan todas sus fotos, sin mínimo ni máximo, aunque sean de la misma ráfaga o no lleguen a los umbrales (con un aviso). No quitan fotos a los demás. Los vídeos, las fotos marcadas para borrar y las que ya no existen no entran. Cómo se hacen: [Calendario de fotos](calendario-de-fotos.md), paso 4.
 
 Fuera de los grupos propios, los temáticos y los hechos a mano, cada foto va a un solo álbum. Si un álbum pasa del máximo, entran las mejores fotos (favoritas, con descripción, más calidad) y el resto queda en reserva.
@@ -156,18 +156,38 @@ Con sus respuestas se cambian las medidas en `PRODUCTOS`. Antes del primer álbu
 
 ## Álbumes por personas: reconocimiento de caras
 
-Está por hacer (fase 6). Se decidió el 18-dic-2026 que se puede reconocer caras para proponer álbumes por personas, pero solo con estas condiciones:
+Se decidió el 18-dic-2026 que se pueden reconocer caras para proponer álbumes por personas, solo con las condiciones de la tabla. Lo hace `buscar-personas`, que se ejecuta aparte y lo lanza la persona, nunca otro programa.
+
+```
+npm run descargar-modelo-caras
+npm run buscar-personas
+npm run proponer-albumes
+```
+
+1. **`descargar-modelo-caras`**, una vez, con red. Baja los dos modelos de OpenCV Zoo a `privado/modelos-caras/` y comprueba su huella SHA-256. No lee ninguna foto.
+2. **Fotos de referencia.** En `privado/referencias-caras/<nombre>/` van de 3 a 5 fotos de cada persona, donde se le vea bien la cara. De cada una se usa la cara más grande. El nombre de la carpeta es el título del álbum.
+3. **`buscar-personas`.** Explica qué va a hacer y comprueba cuatro cosas: que la red está bloqueada, que `privado/` está en `.gitignore`, que los modelos son los esperados y que hay fotos de referencia. Después pregunta: «¿Das permiso para reconocer las caras de las fotos?». Solo sigue con «sí». Mira las fotos de los álbumes propuestos (la mejor de cada ráfaga y la reserva) y guarda en `privado/albumes/personas.json` solo la lista de fotos de cada persona. Con unas 4200 fotos tarda entre 15 y 25 minutos (entre 0,2 y 0,4 segundos por foto).
+4. **`proponer-albumes`** lee esa lista. Cada persona con al menos el mínimo de fotos útiles tiene su álbum, que no quita fotos a los demás. Si pasa del máximo, se parte en años seguidos («Ana: 2007 a 2012»), y un año que no cabe va solo, con sus mejores fotos.
 
 | Condición | Cómo se cumple |
 |---|---|
-| **Pide permiso cada vez** | Al ejecutarlo, antes de cargar el modelo o abrir ninguna foto, el comando explica qué va a hacer y pregunta si se da permiso para reconocer las caras. Solo sigue si la respuesta es «sí». Con «no», o con cualquier otra respuesta, termina sin tocar nada. El permiso no se recuerda: se pregunta en cada ejecución. Sin terminal interactivo (por ejemplo, lanzado desde otro programa), no se ejecuta. |
-| **IA local** | YuNet (detecta las caras) y SFace (las compara), modelos ONNX de OpenCV con licencia Apache-2.0. InsightFace queda descartado porque sus modelos solo permiten investigación no comercial. |
+| **Pide permiso cada vez** | Antes de cargar la IA o abrir ninguna foto, explica qué va a hacer y pregunta si se da permiso para reconocer las caras. Solo sigue con «sí». Con «no», o con cualquier otra respuesta, termina sin tocar nada. El permiso no se recuerda. Sin terminal (por ejemplo, si lo lanza otro programa) no se ejecuta. |
+| **IA local** | YuNet (encuentra las caras y sus ojos, nariz y boca) y SFace (convierte cada cara en 128 números), modelos ONNX de OpenCV con licencia Apache-2.0. InsightFace queda descartado porque sus modelos solo permiten investigación no comercial. |
 | **No aprende** | Los modelos se usan tal cual: no se entrenan ni se ajustan. |
-| **No guarda el reconocimiento** | Las huellas de cada cara viven solo en memoria y se descartan al terminar, sin caché en disco. Por eso cada ejecución vuelve a analizar las fotos. |
-| **No comparte nada** | El modelo se descarga antes, en un paso aparte que no toca ninguna foto. El análisis se hace con la red bloqueada y sin telemetría. |
-| **Lo ejecuta la persona** | Claude lo prepara, pero no lo ejecuta. |
+| **No guarda el reconocimiento** | Los números de cada cara viven solo en memoria y se pierden al terminar, sin caché en disco. Cada ejecución vuelve a mirar las fotos desde cero. |
+| **No comparte nada** | Red bloqueada (`sin-red.ts` y el modo de permisos de Node, sin poder lanzar otros programas). Los modelos se ejecutan con **onnxruntime-web en WebAssembly**, que no puede llegar al sistema. No se usa onnxruntime-node porque su versión de Windows lleva la telemetría de Windows (TraceLogging, `Microsoft.ML.ONNXRuntime`) y la librería de Node no deja apagarla. La variable `ORT_DISABLE_TELEMETRY` no la lee (comprobado el 19-dic-2026). |
+| **Lo ejecuta la persona** | Claude lo prepara, pero no lo ejecuta con las fotos de la familia. |
 
-Para saber quién es quién, se ponen de 3 a 5 fotos de cada persona en `privado/referencias-caras/<nombre>/`. Lo único que se guarda es el resultado: la lista de fotos del álbum de cada persona, en `privado/`. Esa lista revela en qué fotos sale cada persona, y por eso no sale de `privado/`.
+Lo único que se guarda es la lista de fotos de cada persona. Esa lista revela en qué fotos sale cada uno, y por eso se queda en `privado/`. `proponer-albumes` no saca por la consola los nombres de las personas: solo cuántas son y en cuántas fotos salen.
+
+**Cómo funciona por dentro** ([src/lib/caras.ts](../src/lib/caras.ts) y [scripts/caras-motor.ts](../scripts/caras-motor.ts)):
+- Cada foto se reduce en memoria a 1600 px, y las caras se buscan en una copia de 640 px.
+- Cada cara se alinea con sus 5 puntos a 112×112 y SFace la convierte en su vector de 128 números.
+- Se compara con las caras de referencia por el coseno: a partir de 0,363 es la misma persona, que es el umbral que recomienda OpenCV (`--umbral`).
+- Si dos personas quedan casi igual de cerca, no se decide.
+- Las caras de menos de 24 px no se comparan.
+
+El resultado es idéntico al de OpenCV (`cv2.FaceDetectorYN` y `FaceRecognizerSF`), comprobado con imágenes públicas de prueba: las mismas cajas y puntos, y vectores con coseno 1,0000. Con esas imágenes, la misma persona da 0,91 y 0,97, y dos personas distintas, 0,13.
 
 ## Primera ejecución (18-dic-2026, sin `--datos`)
 
@@ -203,9 +223,11 @@ Para saber quién es quién, se ponen de 3 a 5 fotos de cada persona en `privado
 | [src/lib/calidad-fotos.ts](../src/lib/calidad-fotos.ts) | Medidas de calidad y qué fotos sirven para imprimir. |
 | [src/lib/albumes.ts](../src/lib/albumes.ts) | Elección de una foto por grupo y reglas de los álbumes. |
 | [src/lib/salidas.ts](../src/lib/salidas.ts) | Viajes, excursiones, salidas de Google Fotos y rachas. |
+| [src/lib/caras.ts](../src/lib/caras.ts), [scripts/caras-motor.ts](../scripts/caras-motor.ts) | Reconocimiento de caras: entradas y salidas de los modelos, alineación, comparación y motor con onnxruntime-web. |
+| [scripts/descargar-modelo-caras.ts](../scripts/descargar-modelo-caras.ts), [scripts/buscar-personas.ts](../scripts/buscar-personas.ts) | Los comandos `npm run descargar-modelo-caras` y `npm run buscar-personas`. |
 | [scripts/proponer-albumes.ts](../scripts/proponer-albumes.ts) | El comando `npm run proponer-albumes` y la página de propuestas. |
 | [src/lib/album-maqueta.ts](../src/lib/album-maqueta.ts) | Productos, maquetas de página, encuadre y avisos (lo usan el editor y los ficheros para la tienda). |
 | [scripts/album.ts](../scripts/album.ts), [scripts/album-pagina.ts](../scripts/album-pagina.ts), [scripts/album-editor.js](../scripts/album-editor.js) | El comando `npm run album`, el HTML del editor y su código. |
 | [src/lib/album-impresion.ts](../src/lib/album-impresion.ts), [src/lib/pdf-imagenes.ts](../src/lib/pdf-imagenes.ts) | Recorte de las fotos, letras y PDF. |
 | [scripts/maquetar-album.ts](../scripts/maquetar-album.ts) | El comando `npm run maquetar-album`. |
-| `src/lib/*.test.ts` | Pruebas (calidad, álbumes, salidas, maqueta, impresión y PDF). |
+| `src/lib/*.test.ts` | Pruebas (calidad, álbumes, salidas, caras, maqueta, impresión y PDF). |

@@ -16,6 +16,8 @@
 //      - un año con menos de `min` se junta con los años de al lado que también tienen pocas.
 //   4. Grupos propios (de la página del calendario) y álbumes temáticos de Google Fotos (los que
 //      abarcan mucho tiempo) con al menos `min` fotos útiles. No quitan fotos a los demás.
+//   4b. Personas (buscar-personas, con reconocimiento de caras en local): un álbum por persona
+//      con al menos `min` fotos; si pasa de `max`, se parte por años seguidos. No quitan fotos.
 //   5. Álbumes hechos a mano en el calendario («📖 Crear álbum…»): con todas sus fotos, sin mínimo ni máximo.
 // Si un álbum pasa de `max`, se quedan las mejores y el resto va a la reserva.
 
@@ -44,7 +46,7 @@ export interface Opciones {
   salidas?: Partial<OpcionesSalidas>;
 }
 
-export type TipoAlbum = 'día' | 'año' | 'años' | 'estación' | 'meses' | 'resto' | 'grupo' | 'propio' | Salida['tipo'] | 'salidas' | 'google';
+export type TipoAlbum = 'día' | 'año' | 'años' | 'estación' | 'meses' | 'resto' | 'grupo' | 'propio' | Salida['tipo'] | 'salidas' | 'google' | 'persona';
 
 export interface Album {
   id: string;
@@ -238,6 +240,24 @@ export interface Extras {
    * sean de la misma ráfaga o no lleguen a los umbrales), en orden, sin mínimo ni máximo.
    */
   propios?: { nombre: string; fotos: FotoAlbum[]; avisos?: string[] }[];
+  /** Fotos en las que sale cada persona (privado/albumes/personas.json, de buscar-personas). */
+  personas?: { nombre: string; fotos: string[] }[];
+}
+
+/**
+ * Trozos de años seguidos que caben en `max` (en orden). Un año que no cabe solo va aparte
+ * (y album() se quedará con sus mejores fotos).
+ */
+export function trozosPorAños(fotos: readonly FotoAlbum[], max: number): FotoAlbum[][] {
+  const porAño = new Map<string, FotoAlbum[]>();
+  for (const f of [...fotos].sort(cronologico)) porAño.set(f.dia.slice(0, 4), [...(porAño.get(f.dia.slice(0, 4)) ?? []), f]);
+  const trozos: FotoAlbum[][] = [];
+  for (const deAño of porAño.values()) {
+    const ultimo = trozos.at(-1);
+    if (ultimo && ultimo.length + deAño.length <= max) ultimo.push(...deAño);
+    else trozos.push([...deAño]);
+  }
+  return trozos;
 }
 
 export function proponerAlbumes(elegidas: readonly FotoAlbum[], opciones: Opciones, extras: Extras = {}): Album[] {
@@ -340,6 +360,18 @@ export function proponerAlbumes(elegidas: readonly FotoAlbum[], opciones: Opcion
     if (fotos.length >= min) albumes.push(album({ tipo: 'google', titulo: mayuscula(t.nombre), fotos }, opciones, `google-${i + 1}`));
   });
 
+  // Personas: tampoco quitan fotos.
+  (extras.personas ?? []).forEach((p, i) => {
+    const fotos = [...new Set(p.fotos)].map((r) => porRuta.get(r)).filter((f): f is FotoAlbum => Boolean(f));
+    if (fotos.length < min) return;
+    const trozos = fotos.length <= max ? [fotos] : trozosPorAños(fotos, max);
+    trozos.forEach((trozo, j) => {
+      const [a, b] = [trozo[0].dia.slice(0, 4), trozo.at(-1)!.dia.slice(0, 4)];
+      const titulo = trozos.length === 1 ? p.nombre : `${p.nombre}: ${a === b ? a : `${a} a ${b}`}`;
+      albumes.push(album({ tipo: 'persona', titulo, fotos: trozo }, opciones, `persona-${i + 1}${trozos.length > 1 ? `-${j + 1}` : ''}`));
+    });
+  });
+
   // 5. Álbumes hechos a mano: tampoco quitan fotos a los demás.
   (extras.propios ?? []).forEach((p, i) => {
     const fotos = [...new Map(p.fotos.map((f) => [f.ruta, f])).values()];
@@ -361,7 +393,7 @@ export function proponerAlbumes(elegidas: readonly FotoAlbum[], opciones: Opcion
   }
 
   // Primero los hechos a mano; después, por fechas; los grupos propios y los temáticos, al final.
-  const orden = (a: Album) => (a.tipo === 'propio' ? 0 : a.tipo === 'grupo' || a.tipo === 'google' ? 2 : 1);
+  const orden = (a: Album) => (a.tipo === 'propio' ? 0 : a.tipo === 'grupo' || a.tipo === 'google' || a.tipo === 'persona' ? 2 : 1);
   return albumes.sort(
     (a, b) =>
       orden(a) - orden(b) ||

@@ -14,7 +14,7 @@ Cómo se ejecuta cada comando: [README.md › Comandos](../README.md#comandos). 
 | 4 | Referencias que aprenden de «sí es / no es» | Futura | Cuando se use la 2 y tenga fallos |
 | 5 | Una «lente» propia sobre CLIP | Futura | Cuando haya unos cientos de decisiones |
 | 6 | Ajustar el propio CLIP (fine-tuning o LoRA) | Futura, último recurso | Solo si la 3, la 4 y la 5 no bastan |
-| – | Reconocer caras | Permitida con condiciones (decidido el 18-dic-2026), por hacer | Solo para los álbumes por personas, con un comando que pide permiso cada vez y no guarda ni aprende nada de las caras: [condiciones](albumes-para-imprimir.md#álbumes-por-personas-reconocimiento-de-caras) |
+| – | Reconocer caras | Hecha (19-dic-2026), falta probarla con las fotos de la familia | Solo para los álbumes por personas: `npm run buscar-personas`, que pide permiso cada vez y no guarda ni aprende nada de las caras. [Condiciones y uso](albumes-para-imprimir.md#álbumes-por-personas-reconocimiento-de-caras) |
 
 Cuando pruebes una opción, cambia su estado aquí y apunta el resultado en el [registro](#registro-de-pruebas).
 
