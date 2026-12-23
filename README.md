@@ -52,6 +52,9 @@ Funcionan con la red bloqueada y solo pueden escribir en `privado/`. Ver [Calend
 | `npm run escribir-en-fotos -- --datos "<Descargas>\datos-fotos-….json" [--probar]` | Escribe las descripciones y las fechas corregidas dentro de los JPG originales (con copia de los metadatos para deshacer). `--probar` solo cuenta lo que haría. Ver [Añadir descripciones](documentacion/calendario-de-fotos.md#añadir-descripciones-a-las-fotos) y [Corregir fechas](documentacion/calendario-de-fotos.md#corregir-fechas). | Cambios en los JPG y `privado/descripciones.json`, `privado/fechas-corregidas.json` |
 | `npm run guardar-decisiones -- --datos "<Descargas>\decisiones-grupos-….json"` | Guarda los «No es del grupo» y «Unir con…» de la página de revisión (`ordenar-fotos` los respeta) y sus fotos guardadas (dejan de salir en ella). Ver [Corregir los grupos](documentacion/calendario-de-fotos.md#corregir-los-grupos-separar-y-unir). | `privado/decisiones-grupos.json` |
 | `npm run borrar-en-google` | Dice, cuenta por cuenta, qué fotos borradas en la carpeta se pueden borrar también en Google Fotos sin perder nada (y cuáles no). Ver [Limpiar también Google Fotos](documentacion/calendario-de-fotos.md#limpiar-también-google-fotos). | `privado/borrar-en-google.html` |
+| `npm run comprobar-google -- --cuenta VC --takeout "privado/fotos/takeout-nuevo/VC"` | Con un Takeout nuevo de una cuenta, comprueba qué se borró de verdad en Google: lo que se pasó y, sobre todo, si falta alguna foto que guardas. Ver [Limpiar también Google Fotos](documentacion/calendario-de-fotos.md#limpiar-también-google-fotos). | `privado/comprobar-google-<cuenta>.html` |
+| `npm run archivar-fotos [-- --probar]` | Copia de seguridad de las fotos y vídeos que guardas: un archivo cifrado por año (JPG en JPEG XL sin pérdida, ~20 % menos), comprobado entero. Ver [Copia de seguridad por años](documentacion/calendario-de-fotos.md#copia-de-seguridad-por-años). | `privado/archivos/<año>.7z` |
+| `npm run recuperar-archivo -- --archivo privado/archivos/<año>.7z` | Recupera un año: las fotos idénticas a las originales. | `privado/recuperadas/<año>/` |
 | `npm run proponer-albumes [-- --datos "<Descargas>\datos-fotos-….json"]` | Propone álbumes para imprimir con las fotos útiles, con las descripciones como pie de foto. Ver [Álbumes para imprimir](documentacion/albumes-para-imprimir.md). | `privado/albumes/propuestas.json` y `privado/albumes-propuestas.html` |
 | `npm run album` | Editor del álbum: mover y cambiar el tamaño de fotos y textos, encuadrar, cambiar una foto por otra de su grupo, quitar fotos, añadir textos y páginas. Ver [Álbumes para imprimir](documentacion/albumes-para-imprimir.md#editor-del-álbum). | `privado/album.html` |
 | `npm run maquetar-album -- --proyecto "<Descargas>\album-….json" [--probar]` | Hace los ficheros para la tienda: un JPG por página y un PDF, con sangrado, a 300 ppp. `--probar` solo comprueba. Ver [Ficheros para la tienda](documentacion/albumes-para-imprimir.md#ficheros-para-la-tienda). | `privado/albumes/<álbum>/` |
@@ -133,7 +136,7 @@ Ver [Análisis con IA local](documentacion/ia-local.md). Para enseñarle a agrup
 
 ## Copia de seguridad de `privado/`
 
-`privado/` solo está en tu ordenador. Guárdala también en Google Drive o similar: si se pierde, la web sigue funcionando, pero no podrás editar los retos ya publicados.
+`privado/` solo está en tu ordenador. Guárdala también en Google Drive o similar: si se pierde, la web sigue funcionando, pero no podrás editar los retos ya publicados. Para las fotos, `npm run archivar-fotos` hace archivos cifrados por año (ver [Copia de seguridad por años](documentacion/calendario-de-fotos.md#copia-de-seguridad-por-años)).
 
 ## Cambiar la contraseña
 
