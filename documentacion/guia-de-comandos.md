@@ -78,7 +78,7 @@ npm run album
    ```
 
 4. Recarga las páginas con F5.
-5. Opcional: `npm run borrar-en-google` dice cuáles de esas fotos se pueden borrar también en Google Fotos sin perder nada. Ver [Limpiar también Google Fotos](calendario-de-fotos.md#limpiar-también-google-fotos).
+5. Opcional: `npm run borrar-en-google` dice cuáles de esas fotos se pueden borrar también en Google Fotos sin perder nada. Cuando termines de borrar en una cuenta, `npm run comprobar-google` lo comprueba con un Takeout nuevo. Ver [Limpiar también Google Fotos](calendario-de-fotos.md#limpiar-también-google-fotos).
 
 ### Ejemplo 2: después de añadir descripciones (o corregir fechas)
 
@@ -159,6 +159,9 @@ Se ejecutan con la red bloqueada y solo pueden escribir en `privado/`. El detall
 | `npm run escribir-en-fotos -- --datos "…" [--probar]` | Escribe las descripciones y las fechas corregidas dentro de los JPG originales, con copia de los metadatos para deshacer. `--probar` solo cuenta lo que haría. | Cambios en los JPG, `privado/descripciones.json` y `privado/fechas-corregidas.json` |
 | `npm run guardar-decisiones -- --datos "…"` | Guarda las decisiones de la página de revisión (separar, unir) y sus fotos guardadas. `ordenar-fotos` las respeta. | `privado/decisiones-grupos.json` |
 | `npm run borrar-en-google` | Dice, cuenta por cuenta, qué fotos borradas en la carpeta se pueden borrar también en Google Fotos sin perder nada, y cuáles no. | `privado/borrar-en-google.html` |
+| `npm run comprobar-google -- --cuenta VC --takeout "…"` | Con un Takeout nuevo de una cuenta, comprueba qué se borró de verdad en Google y avisa si falta alguna foto que guardas. | `privado/comprobar-google-<cuenta>.html` |
+| `npm run archivar-fotos [-- --probar]` | Copia de seguridad de las fotos y vídeos que guardas: un archivo cifrado por año (JPG en JPEG XL sin pérdida, ~20 % menos), comprobado entero. Ver [Copia de seguridad por años](calendario-de-fotos.md#copia-de-seguridad-por-años). | `privado/archivos/<año>.7z` |
+| `npm run recuperar-archivo -- --archivo privado/archivos/<año>.7z` | Recupera un año: las fotos idénticas a las originales. | `privado/recuperadas/<año>/` |
 
 ### Álbumes para imprimir (sin conexión y sin IA)
 

@@ -4,7 +4,7 @@ Ordena por fecha las fotos y vídeos de la familia (desde la más antigua, sin l
 
 Este documento explica cómo usarlo paso a paso: ordenar, revisar repetidas y ráfagas, el calendario, las descripciones, las fechas y la corrección de grupos. El resumen de los comandos está en el [README](../README.md#comandos).
 
-**Sin conexión.** `ordenar-fotos`, `revisar-fotos`, `ver-calendario`, `escribir-en-fotos`, `guardar-decisiones` y `borrar-en-google` se ejecutan con la red bloqueada (`scripts/sin-red.ts`) y con el modo de permisos de Node: solo pueden escribir en `privado/` y no pueden lanzar otros programas. Node avisa de que `--allow-addons` debilita los permisos: hace falta para `sharp`, que lee las imágenes y no se conecta a nada; la red sigue bloqueada.
+**Sin conexión.** `ordenar-fotos`, `revisar-fotos`, `ver-calendario`, `escribir-en-fotos`, `guardar-decisiones`, `borrar-en-google`, `comprobar-google`, `archivar-fotos` y `recuperar-archivo` se ejecutan con la red bloqueada (`scripts/sin-red.ts`) y con el modo de permisos de Node: solo pueden escribir en `privado/` y no pueden lanzar otros programas, salvo `archivar-fotos` y `recuperar-archivo`, que lanzan 7-Zip, cjxl y djxl (programas sin conexión). Node avisa de que `--allow-addons` debilita los permisos: hace falta para `sharp`, que lee las imágenes y no se conecta a nada; la red sigue bloqueada.
 
 ## Pasos
 
@@ -99,6 +99,33 @@ Las reglas se equivocan a veces: juntan fotos que no tienen nada que ver o separ
 - Si una foto de una decisión pasa después a ser copia repetida de otra (por ejemplo, porque llega otra copia mejor), la decisión cuenta para la principal, que es la misma foto. Lo que deja de tener sentido (separar una foto de sí misma, unir menos de dos fotos distintas) no se aplica, y `ordenar-fotos` y `analizar-fotos` dicen cuántas. El fichero de decisiones no cambia: se traduce cada vez. Con las fotos guardadas igual: si la guardada pasa a ser copia, su principal tampoco sale en ráfagas, parecidas ni IA.
 - Si se usa la [IA local](ia-local.md), también aprende de estas decisiones.
 
+## Copia de seguridad por años
+
+Copia de las fotos y vídeos que se guardan (los del calendario, sin las copias repetidas) en un archivo por año, cifrado, para guardarla fuera de casa: Google Drive, un disco externo… Sin conexión y sin IA. Hacen falta dos programas libres: `winget install 7zip.7zip libjxl.libjxl`.
+
+```
+npm run archivar-fotos -- --probar     # qué iría en cada año y cuánto ocupa (no pide nada)
+npm run archivar-fotos                 # hace los años que faltan o han cambiado
+npm run archivar-fotos -- --años 2019  # solo ese año · --rehacer: aunque no haya cambiado
+```
+
+- **Menos espacio sin perder calidad.** Las JPG van en JPEG XL sin pérdida (unos 20 % menos), y al recuperarlas sale la JPG idéntica, byte a byte. Antes de meter cada una se comprueba; si no saliera idéntica, va la JPG original. Los vídeos, HEIC y PNG van tal cual: ya van comprimidos, y comprimirlos otra vez no ahorra nada (un zip tampoco).
+- **Cifrado.** Cada año es `privado/archivos/<año>.7z`, con AES-256 (7-Zip), y los nombres de los ficheros también cifrados: Google u otro sitio donde se guarde no puede ver ni analizar las fotos. La contraseña se pide al empezar, sin que se vea al escribirla, y no se guarda en ningún sitio. **Si se pierde, los archivos no se pueden abrir**: guárdala en un gestor de contraseñas.
+- **Comprobado.** Al terminar cada año se extrae el archivo entero, se reconstruyen las JPG y cada fichero tiene que dar la misma huella SHA-256 que el original. Si algo no cuadra, ese archivo no se guarda.
+- **Fechas.** Dentro de cada archivo va un índice con la fecha de cada foto, también de las que no la llevan dentro (WhatsApp, capturas…).
+- **Solo lo que cambia.** Al volver a ejecutarlo, solo rehace los años en los que hay fotos nuevas, borradas o cambiadas. `privado/archivos/resumen.json` tiene, por año, cuántas fotos hay, cuánto ocupa y la huella del archivo, para comprobar que una copia (en Drive, por ejemplo) está entera.
+- Mientras se ejecuta, la contraseña va en la orden que se le da a 7-Zip: solo la ve quien esté usando este ordenador en ese momento.
+
+Para recuperar un año (por ejemplo, en un ordenador nuevo, con el proyecto y los dos programas):
+
+```
+npm run recuperar-archivo -- --archivo privado/archivos/2019.7z
+```
+
+Deja las fotos en `privado/recuperadas/2019/`, con sus carpetas, idénticas a las originales (lo comprueba con la huella de cada una). Sin el proyecto también se puede: 7-Zip abre el archivo con la contraseña, y `djxl foto.jpg.jxl foto.jpg` devuelve cada JPG.
+
+Conviene probar a recuperar un año antes de borrar nada en otro sitio.
+
 ## Limpiar también Google Fotos
 
 Lo que se borra en la carpeta (con el `.ps1` de la página de revisión) sigue en Google Fotos. `npm run borrar-en-google` genera `privado/borrar-en-google.html`, que dice, cuenta por cuenta (una pestaña por cada carpeta de primer nivel, una por cuenta de Google), qué se puede borrar también en Google. No se conecta a Google ni borra nada: solo compara lo que queda en la carpeta con lo que había (`privado/cache-fotos/huellas.json`) y lee los `.json` de Takeout que quedan.
@@ -112,4 +139,16 @@ Lo que se borra en la carpeta (con el `.ps1` de la página de revisión) sigue e
 - Para encontrarla: «Copiar» el nombre y pegarlo en el buscador de photos.google.com, o ir al día que indica (la fecha con la que Google la muestra).
 - «Ya borrada en Google» lleva la cuenta en el navegador.
 - **Espacio.** Lo subido antes del 1 de junio de 2021 en «Alta calidad» no ocupa espacio: borrarlo no libera nada. La página separa lo subido antes y después de esa fecha (dato de los `.json` de Takeout).
+- **Comprobarlo después.** Google ya no deja que un programa lea toda la biblioteca de Google Fotos (desde el 31-mar-2025 la API solo ve lo que ese programa subió), así que la comprobación se hace con un Takeout nuevo. Cuando termines de borrar en una cuenta, pide otro Takeout de Google Fotos de esa cuenta, descomprímelo aparte dentro de `privado/` (por ejemplo, `privado/fotos/takeout-nuevo/VC/`, nunca dentro de la carpeta de fotos de siempre) y ejecuta:
+
+  ```
+  npm run comprobar-google -- --cuenta VC --takeout "privado/fotos/takeout-nuevo/VC"
+  ```
+
+  Genera `privado/comprobar-google-VC.html`, que compara los dos Takeout por nombre, tamaño y fecha (sin abrir ninguna foto) con las mismas decisiones que «Borrar en Google»:
+  - **⚠ Fotos que guardas y ya no están en Google**: lo importante. Si se borró por error una de «No las borres» (que en Google era la misma foto), se recupera desde la papelera de Google Fotos durante 60 días.
+  - Las de «Puedes borrarlas» que siguen en Google (se pasaron) y las de «Míralas antes» que siguen.
+  - Las nuevas: subidas después del primer Takeout. No se tocan.
+
+  Cuando todo esté bien, el Takeout nuevo se puede borrar.
 - **No hace falta borrar todo y volver a subirlo.** Lo que se guarda ya está en Google con la misma calidad, su fecha y sus álbumes. Si se borrara y se volviera a subir, los álbumes se perderían, y las fotos que no llevan la fecha dentro (WhatsApp, capturas, muchas de Takeout) tomarían la fecha de subida. La página dice cuántas son en cada cuenta.
