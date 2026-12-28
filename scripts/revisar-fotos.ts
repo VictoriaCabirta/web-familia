@@ -2,6 +2,8 @@
 // repetidas, ráfagas y parecidas, con miniaturas y un enlace a cada original.
 // Desde la página se marcan las fotos que sobran y se genera una orden de PowerShell
 // que las manda a la papelera de reciclaje (se pueden recuperar).
+// También se les ponen etiquetas y se meten en grupos, los mismos que en el calendario y el álbum
+// (scripts/etiquetas-pagina.js).
 //
 // Todo es local: la página no carga nada de internet (lo impide su política de seguridad)
 // y las miniaturas se guardan en privado/cache-fotos/miniaturas/.
@@ -17,6 +19,8 @@ const raiz = fileURLToPath(new URL('../', import.meta.url));
 const privado = join(raiz, 'privado');
 const carpetaMiniaturas = join(privado, 'cache-fotos', 'miniaturas');
 const destino = join(privado, 'revisar-fotos.html');
+// Etiquetas y grupos: el mismo código en el calendario, revisar-fotos y el álbum.
+const moduloEtiquetas = await readFile(new URL('./etiquetas-pagina.js', import.meta.url), 'utf8');
 
 interface Calendario {
   origen: string;
@@ -246,6 +250,7 @@ const html = `<!DOCTYPE html>
   #v-cerrar { position: absolute; top: 10px; right: 14px; border: 0; background: none; color: #fff; font-size: 30px; }
   #v-pie { display: flex; gap: 18px; align-items: center; justify-content: center; flex-wrap: wrap; padding: 12px 16px 16px; font-size: 14px; }
   #v-pie a { color: #9cf; } #v-pie .marcado { color: #ff8a80; font-weight: 600; }
+  #v-etiquetas .et-chips-foto { display: inline-flex; margin: 0; }
   #v-pie kbd { border: 1px solid #666; border-radius: 4px; padding: 0 5px; font-size: 12px; }
   #orden { display: none; position: fixed; top: 15%; left: 50%; transform: translateX(-50%); width: min(760px, 90vw); background: #fff; border: 1px solid #999; border-radius: 10px; padding: 20px; box-shadow: 0 8px 40px #0004; }
   #orden ol { padding-left: 20px; } #orden li { margin: 8px 0; }
@@ -287,6 +292,7 @@ ${gruposIaRevisar.length ? `<details data-nombre="Parecidas (IA)"><summary><h2>P
     <button type="button" data-accion="devolver">Devolver al grupo</button>
     <button type="button" data-accion="separar" title="Ráfagas y parecidas: las seleccionadas salen de su grupo al volver a ordenar">✂ No son de su grupo</button>
     <button type="button" data-accion="unir" title="Ráfagas y parecidas: une los grupos de las seleccionadas (de la misma sección)">🔗 Unir sus grupos</button>
+    <button type="button" data-accion="etiquetas" title="Ponerles o quitarles etiquetas, y meterlas en grupos (los mismos que en el calendario)">🏷 Etiquetas y grupos…</button>
     <button type="button" data-accion="limpiar" title="Quitar la selección (Esc)">Quitar la selección</button>
   </div>
   <span id="resumen"></span><span id="aviso" class="aviso"></span>
@@ -326,12 +332,16 @@ ${gruposIaRevisar.length ? `<details data-nombre="Parecidas (IA)"><summary><h2>P
     <span id="v-pos"></span><span id="v-datos"></span>
     <label><input type="checkbox" id="v-borrar"> <span id="v-borrar-texto">borrar</span></label>
     <button id="v-guardar" type="button">Guardar</button>
+    <button id="v-et" type="button" title="Etiquetas y grupos de esta foto (E)">🏷 Etiquetas</button><span id="v-etiquetas"></span>
     <button id="v-izq" type="button" title="Girar a la izquierda (Mayús+R). Solo para verla: el fichero no cambia">↺</button>
     <button id="v-der" type="button" title="Girar a la derecha (R). Solo para verla: el fichero no cambia">↻</button>
     <a id="v-abrir" target="_blank">Abrir el original</a>
-    <span><kbd>←</kbd> <kbd>→</kbd> pasar · <kbd>R</kbd> girar · <kbd>B</kbd> marcar · <kbd>G</kbd> guardar · <kbd>S</kbd> seleccionar · <kbd>Esc</kbd> cerrar</span>
+    <span><kbd>←</kbd> <kbd>→</kbd> pasar · <kbd>R</kbd> girar · <kbd>B</kbd> marcar · <kbd>G</kbd> guardar · <kbd>E</kbd> etiquetas · <kbd>S</kbd> seleccionar · <kbd>Esc</kbd> cerrar</span>
   </div>
 </div>
+<script>
+${moduloEtiquetas}
+</script>
 <script>
 const CLAVE = 'revisar-fotos:' + ${JSON.stringify(calendario.origen)};
 const guardado = JSON.parse(localStorage.getItem(CLAVE) || '{}');
@@ -508,6 +518,8 @@ function mostrar() {
   document.getElementById('v-pos').textContent = (posVisor + 1) + ' de ' + grupoVisor.length + (etiqueta ? ' · ' + etiqueta.textContent : '') + (seleccion.has(f) ? ' · seleccionada' : '');
   document.getElementById('v-datos').textContent = f.querySelector('figcaption span').textContent;
   document.getElementById('v-abrir').href = url;
+  const etiquetas = ET.chips(f.dataset.ruta);
+  document.getElementById('v-etiquetas').replaceChildren(...(etiquetas ? [etiquetas] : []));
   const marcada = f.querySelector('input.borrar').checked;
   const esGuardada = f.classList.contains('guardada');
   document.getElementById('v-borrar').checked = marcada;
@@ -570,6 +582,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Escape') cerrarVisor();
   else if (e.key === 'b' || e.key === 'B') alternarMarca();
   else if (e.key === 'g' || e.key === 'G') guardarEnVisor();
+  else if (e.key === 'e' || e.key === 'E') document.getElementById('v-et').click();
   else if (e.key === 's' || e.key === 'S') { alternarSeleccion(grupoVisor[posVisor], false); mostrar(); }
   else if (e.key === 'r' || e.key === 'R') girar(e.shiftKey ? -90 : 90);
   else return;
@@ -925,8 +938,21 @@ document.getElementById('pie-sel').addEventListener('click', (e) => {
   else if (acc === 'devolver') guardarSeleccion(false);
   else if (acc === 'separar') separarSeleccion();
   else if (acc === 'unir') unirSeleccion();
+  else if (acc === 'etiquetas') ET.ventana([...seleccion].map((f) => f.dataset.ruta));
   else if (acc === 'limpiar') limpiarSeleccion();
 });
+// ── Etiquetas y grupos: los mismos que en el calendario y el álbum (se guardan en el navegador) ──
+const ET = crearEtiquetas(ORIGEN, pintarEtiquetas);
+function pintarEtiquetas() {
+  for (const f of figuras) {
+    f.querySelector('.et-chips-foto')?.remove();
+    const c = ET.chips(f.dataset.ruta);
+    if (c) f.querySelector('figcaption').append(c);
+  }
+  if (visor.classList.contains('abierto')) mostrar();
+}
+document.getElementById('v-et').onclick = () => ET.ventana([grupoVisor[posVisor].dataset.ruta]);
+pintarEtiquetas();
 pintarDecisiones();
 refrescar();
 </script>

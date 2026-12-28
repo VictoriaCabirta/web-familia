@@ -109,6 +109,7 @@ Lo que se puede hacer:
 | Textos | «＋ Texto», editar en el panel (letra, tamaño, color, alineación, negrita, cursiva), moverlos y cambiar su tamaño como las fotos. |
 | Páginas | Maquetas de 1, 2, 3 o 4 fotos (coge fotos de las páginas siguientes o pasa las que sobran a una nueva), añadir, borrar y mover páginas. |
 | Tamaño del álbum | El desplegable de la cabecera. Todo se estira o encoge en proporción. |
+| Etiquetas y grupos | «🏷 Etiquetas y grupos…» en el panel de la foto elegida: las mismas etiquetas y grupos que en el calendario (ver [Etiquetas y grupos](calendario-de-fotos.md#etiquetas-y-grupos)). |
 | Deshacer | Ctrl+Z y Ctrl+Y. |
 
 Avisos:

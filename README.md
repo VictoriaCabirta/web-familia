@@ -7,7 +7,7 @@ Un reto nuevo cada día: acertijos, adivinanzas, problemas, preguntas trampa y r
 **Documentación:** las explicaciones más largas (cómo funciona cada parte, decisiones y resultados) están en la carpeta [documentacion/](documentacion/):
 
 - [Guía de comandos](documentacion/guia-de-comandos.md): todos los comandos, para qué sirve cada uno y en qué orden ejecutarlos después de borrar fotos, añadir descripciones, marcar favoritas o añadir fotos.
-- [Calendario de fotos](documentacion/calendario-de-fotos.md): ordenar, revisar y corregir las fotos paso a paso (descripciones, fechas, grupos).
+- [Calendario de fotos](documentacion/calendario-de-fotos.md): ordenar, revisar y corregir las fotos paso a paso (etiquetas, descripciones, fechas, grupos).
 - [Análisis con IA local](documentacion/ia-local.md): qué hace la IA con las fotos, dónde se ejecuta y qué aprende.
 - [Guía para entrenar la IA](documentacion/GUIA-IA.md): opciones para que agrupe mejor, su estado y cómo probarlas.
 - [Álbumes para imprimir](documentacion/albumes-para-imprimir.md): cómo se proponen los álbumes, primera ejecución y qué queda por ajustar.
@@ -47,7 +47,7 @@ Funcionan con la red bloqueada y solo pueden escribir en `privado/`. Ver [Calend
 |---|---|---|
 | `npm run ordenar-fotos` | Fecha cada foto y vídeo y detecta repetidas, ráfagas y parecidas. Usa la carpeta de la última vez; la primera, `-- --origen "privado/fotos/Fotos y videos"`. | `privado/calendario-fotos.json` |
 | `npm run revisar-fotos` | Página para revisar repetidas, ráfagas y parecidas: borrar, guardar, separar y unir. | `privado/revisar-fotos.html` |
-| `npm run ver-calendario` | Página del calendario: favoritas, borrar, grupos, descripciones y fechas. | `privado/calendario-fotos.html` |
+| `npm run ver-calendario` | Página del calendario: favoritas, borrar, grupos, etiquetas, descripciones y fechas. | `privado/calendario-fotos.html` |
 | **`npm run actualizar-fotos`** | Los tres anteriores seguidos. Se usa después de cualquier cambio; luego F5 en la página. | Las tres cosas |
 | `npm run escribir-en-fotos -- --datos "<Descargas>\datos-fotos-….json" [--probar]` | Escribe las descripciones y las fechas corregidas dentro de los JPG originales (con copia de los metadatos para deshacer). `--probar` solo cuenta lo que haría. Ver [Añadir descripciones](documentacion/calendario-de-fotos.md#añadir-descripciones-a-las-fotos) y [Corregir fechas](documentacion/calendario-de-fotos.md#corregir-fechas). | Cambios en los JPG y `privado/descripciones.json`, `privado/fechas-corregidas.json` |
 | `npm run guardar-decisiones -- --datos "<Descargas>\decisiones-grupos-….json"` | Guarda los «No es del grupo» y «Unir con…» de la página de revisión (`ordenar-fotos` los respeta) y sus fotos guardadas (dejan de salir en ella). Ver [Corregir los grupos](documentacion/calendario-de-fotos.md#corregir-los-grupos-separar-y-unir). | `privado/decisiones-grupos.json` |
