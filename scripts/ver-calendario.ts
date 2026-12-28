@@ -366,7 +366,7 @@ const html = `<!DOCTYPE html>
   <div class="caja">
     <b>Copia descargada: <span id="x-nombre"></span></b>
     <p>Tiene tus favoritas, grupos, etiquetas, descripciones, fechas corregidas y marcas. Guárdala en un sitio seguro y no la subas a ningún sitio.</p>
-    <p><b>Para escribir las descripciones y las fechas corregidas dentro de las fotos JPG</b> (solo cambia su cabecera, la imagen no se toca),
+    <p><b>Para escribir las descripciones, las fechas corregidas y las etiquetas dentro de las fotos JPG</b> (solo cambia su cabecera, la imagen no se toca),
       ejecuta en PowerShell, en la carpeta del proyecto, primero la prueba (no cambia nada, solo cuenta) y después la de verdad: <button id="x-copiar">Copiar las dos</button></p>
     <code id="x-probar"></code>
     <code id="x-escribir"></code>

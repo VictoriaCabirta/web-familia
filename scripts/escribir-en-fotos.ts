@@ -1,11 +1,13 @@
-// Escribe dentro de los JPG originales lo decidido en la página del calendario: las descripciones
-// y las fechas corregidas. Así viajan con la foto (Google Fotos, Windows…) y ordenar-fotos las usa.
+// Escribe dentro de los JPG originales lo decidido en la página del calendario: las descripciones,
+// las fechas corregidas y las etiquetas (como palabras clave: XMP dc:subject y las «Etiquetas» de
+// Windows). Así viajan con la foto (Google Fotos, Windows, Lightroom…) y ordenar-fotos usa las fechas.
 // Solo cambia la cabecera: la imagen no se vuelve a comprimir, y cada fichero se comprueba antes
 // de sustituir el original.
 //
 // Lee la copia que descarga «Exportar» en la página del calendario y deja los ficheros iguales a
-// esa copia: escribe lo nuevo o cambiado, y a las fotos que ya no tienen ni descripción ni fecha
-// corregida les devuelve sus metadatos originales.
+// esa copia: escribe lo nuevo o cambiado, y a las fotos que ya no tienen descripción, fecha
+// corregida ni etiquetas les devuelve sus metadatos originales. Las palabras clave que ya traía
+// una foto se conservan.
 //
 //   npm run escribir-en-fotos -- --datos "<ruta>/datos-fotos-AAAAMMDD-HHMMSS.json" --probar
 //   npm run escribir-en-fotos -- --datos "<ruta>/datos-fotos-AAAAMMDD-HHMMSS.json"
@@ -15,7 +17,7 @@
 // También escribe:
 //   - privado/fechas-corregidas.json: todas las fechas corregidas (también las de vídeos y PNG,
 //     que no se tocan); ordenar-fotos las usa antes que ninguna otra;
-//   - privado/descripciones.json: las de grupos, días y fotos que no son JPG.
+//   - privado/descripciones.json: las de grupos, días y fotos que no son JPG (y sus etiquetas).
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
@@ -28,6 +30,8 @@ import {
   conCambios,
   leerDescripcionExif,
   leerDescripcionXmp,
+  leerEtiquetasExif,
+  leerEtiquetasXmp,
   leerFechaExif,
   leerMeta,
   ponerMeta,
@@ -61,6 +65,8 @@ interface Datos {
   descripcionesDias?: Record<string, string>;
   fechas?: Record<string, string>;
   grupos: { nombre: string; descripcion?: string; fotos: string[]; album?: boolean }[];
+  /** Etiquetas de cada foto (las copias de antes de las etiquetas no las traen). */
+  etiquetas?: Record<string, string[]>;
 }
 const datos: Datos = await readFile(opciones.datos, 'utf8')
   .then((t) => JSON.parse(t))
@@ -88,6 +94,11 @@ const hoy = new Date().toISOString().slice(0, 10);
 const cambiosPorRuta = new Map<string, Cambios>();
 for (const [ruta, t] of Object.entries(datos.descripciones)) {
   if (typeof t === 'string' && t.trim()) cambiosPorRuta.set(ruta, { descripcion: t.trim() });
+}
+for (const [ruta, lista] of Object.entries(datos.etiquetas ?? {})) {
+  if (!Array.isArray(lista)) continue;
+  const etiquetas = [...new Set(lista.filter((e) => typeof e === 'string').map((e) => e.replace(/\s+/g, ' ').trim()).filter(Boolean))];
+  if (etiquetas.length) cambiosPorRuta.set(ruta, { ...cambiosPorRuta.get(ruta), etiquetas });
 }
 const fechasValidas: Record<string, string> = {};
 for (const [ruta, f] of Object.entries(datos.fechas ?? {})) {
@@ -129,6 +140,12 @@ async function sustituir(ruta: string, antes: Uint8Array, nuevo: Uint8Array, cam
     throw new Error('la descripción no se lee bien');
   }
   if (cambios?.fecha && leerFechaExif(nuevo) !== cambios.fecha) throw new Error('la fecha no se lee bien');
+  if (cambios?.etiquetas) {
+    // Sin distinguir mayúsculas: si la foto ya traía «Viaje», «viaje» no se repite.
+    const tiene = (lista: string[]) => (e: string) => lista.some((x) => x.toLocaleLowerCase('es') === e.toLocaleLowerCase('es'));
+    const xmp = leerEtiquetasXmp(nuevo), exif = leerEtiquetasExif(nuevo);
+    if (!cambios.etiquetas.every(tiene(xmp)) || !cambios.etiquetas.every(tiene(exif))) throw new Error('las etiquetas no se leen bien');
+  }
   if (probar) return;
   const s = await stat(ruta);
   const temporal = ruta + '.escribir-tmp';
@@ -137,7 +154,7 @@ async function sustituir(ruta: string, antes: Uint8Array, nuevo: Uint8Array, cam
   await rename(temporal, ruta);
 }
 
-const cuenta = { escritas: 0, conDescripcion: 0, conFecha: 0, yaEstaban: 0, devueltas: 0, noJpg: 0, fuera: 0, noExisten: 0 };
+const cuenta = { escritas: 0, conDescripcion: 0, conFecha: 0, conEtiquetas: 0, yaEstaban: 0, devueltas: 0, noJpg: 0, fuera: 0, noExisten: 0 };
 
 // 1. Fotos con descripción o fecha nueva o cambiada.
 for (const [ruta, cambios] of cambiosPorRuta) {
@@ -158,6 +175,7 @@ for (const [ruta, cambios] of cambiosPorRuta) {
     cuenta.escritas++;
     if (cambios.descripcion) cuenta.conDescripcion++;
     if (cambios.fecha) cuenta.conFecha++;
+    if (cambios.etiquetas) cuenta.conEtiquetas++;
   } catch (e) {
     fallos.push(`${relativa(ruta)}: ${(e as Error).message}`);
   }
@@ -193,6 +211,9 @@ const descripciones = {
   fotosNoJpg: Object.fromEntries(
     [...cambiosPorRuta].filter(([r, c]) => !esJpg(r) && c.descripcion).map(([r, c]) => [relativa(r), c.descripcion]),
   ),
+  etiquetasNoJpg: Object.fromEntries(
+    [...cambiosPorRuta].filter(([r, c]) => !esJpg(r) && c.etiquetas).map(([r, c]) => [relativa(r), c.etiquetas]),
+  ),
 };
 if (!probar) {
   await writeFile(join(privado, 'fechas-corregidas.json'), JSON.stringify(fechasCorregidas, null, 2));
@@ -205,10 +226,10 @@ if (!probar) {
 const nFechas = Object.keys(fechasCorregidas.fechas).length;
 console.log(probar ? 'PRUEBA: no se ha cambiado ningún fichero.' : 'Hecho.');
 console.log(
-  `  ${cuenta.escritas} fotos JPG ${probar ? 'se cambiarían' : 'cambiadas'} (${cuenta.conDescripcion} con descripción, ${cuenta.conFecha} con fecha); ${cuenta.yaEstaban} ya estaban al día.`,
+  `  ${cuenta.escritas} fotos JPG ${probar ? 'se cambiarían' : 'cambiadas'} (${cuenta.conDescripcion} con descripción, ${cuenta.conFecha} con fecha, ${cuenta.conEtiquetas} con etiquetas); ${cuenta.yaEstaban} ya estaban al día.`,
 );
 console.log(`  ${cuenta.devueltas} fotos sin cambios ${probar ? 'volverían' : 'han vuelto'} a sus metadatos originales.`);
-if (cuenta.noJpg) console.log(`  ${cuenta.noJpg} vídeos, PNG… con cambios: no se tocan; sus fechas y descripciones van a los .json.`);
+if (cuenta.noJpg) console.log(`  ${cuenta.noJpg} vídeos, PNG… con cambios: no se tocan; sus fechas, descripciones y etiquetas van a los .json.`);
 if (cuenta.noExisten) console.log(`  ${cuenta.noExisten} fotos de la copia ya no existen.`);
 if (cuenta.fuera) console.log(`  ${cuenta.fuera} rutas fuera de la carpeta de fotos: no se tocan.`);
 console.log(`  ${nFechas} fechas corregidas → ${probar ? 'irían a ' : ''}privado/fechas-corregidas.json`);

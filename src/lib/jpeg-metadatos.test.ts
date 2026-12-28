@@ -5,6 +5,8 @@ import {
   conCambios,
   leerDescripcionExif,
   leerDescripcionXmp,
+  leerEtiquetasExif,
+  leerEtiquetasXmp,
   leerFechaExif,
   leerMeta,
   type Meta,
@@ -217,5 +219,66 @@ describe('jpeg-metadatos: fecha', () => {
   it('rechaza una fecha mal escrita', async () => {
     const b = await sinMeta();
     expect(() => conCambios(b, { fecha: '2013-6-7 08:09' })).toThrow('fecha no válida');
+  });
+});
+
+describe('jpeg-metadatos: etiquetas', () => {
+  it('escribe las etiquetas en XMP y en EXIF (Windows) sin tocar la imagen, y otros programas las leen', async () => {
+    const b = await conExif();
+    const nuevo = conCambios(b, { etiquetas: ['playa', 'Mamá & yo', 'Navidad 2019'] });
+    expect(leerEtiquetasXmp(nuevo)).toEqual(['playa', 'Mamá & yo', 'Navidad 2019']);
+    expect(leerEtiquetasExif(nuevo)).toEqual(['playa', 'Mamá & yo', 'Navidad 2019']);
+    expect(await pixeles(nuevo)).toEqual(await pixeles(b));
+    const leido = await exifr.parse(Buffer.from(nuevo), { xmp: true });
+    expect(leido.Make).toBe('Marca');
+    // exifr no traduce las entidades del XML («&amp;»): eso es cosa suya, el XMP es correcto.
+    expect([leido.subject].flat().map((e: string) => e.replace(/&amp;/g, '&'))).toEqual(['playa', 'Mamá & yo', 'Navidad 2019']);
+  });
+
+  it('pone etiquetas a una foto sin metadatos', async () => {
+    const b = await sinMeta();
+    const nuevo = conCambios(b, { etiquetas: ['abuela'] });
+    expect(leerEtiquetasXmp(nuevo)).toEqual(['abuela']);
+    expect(leerEtiquetasExif(nuevo)).toEqual(['abuela']);
+  });
+
+  it('etiquetas, descripción y fecha juntas; deshacer deja el fichero idéntico', async () => {
+    const b = await conExif();
+    const original = leerMeta(b);
+    const nuevo = conCambios(b, { descripcion: 'En la playa', fecha: '2020-08-01T10:00:00', etiquetas: ['playa', 'verano'] }, original);
+    expect(leerDescripcionExif(nuevo)).toBe('En la playa');
+    expect(leerDescripcionXmp(nuevo)).toBe('En la playa');
+    expect(leerFechaExif(nuevo)).toBe('2020-08-01T10:00:00');
+    expect(leerEtiquetasXmp(nuevo)).toEqual(['playa', 'verano']);
+    expect(leerEtiquetasExif(nuevo)).toEqual(['playa', 'verano']);
+    expect(ponerMeta(nuevo, original)).toEqual(b);
+  });
+
+  it('conserva las palabras clave que ya traía la foto y no repite (sin distinguir mayúsculas)', async () => {
+    const xmp = '<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">' +
+      '<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Rating="5">' +
+      '<dc:subject><rdf:Bag><rdf:li>Viaje</rdf:li><rdf:li>Tom &amp; Jerry</rdf:li></rdf:Bag></dc:subject></rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>';
+    const conXmp = ponerMeta(await conExif(), { exif: leerMeta(await conExif()).exif, xmp: new Uint8Array([...new TextEncoder().encode('http://ns.adobe.com/xap/1.0/\0'), ...new TextEncoder().encode(xmp)]) });
+    const conPalabras = conCambios(conXmp, { etiquetas: ['Antiguas'] }); // como si Windows ya hubiera puesto XPKeywords
+    const nuevo = conCambios(conPalabras, { etiquetas: ['viaje', 'playa'] }, leerMeta(conPalabras));
+    expect(leerEtiquetasXmp(nuevo)).toEqual(['Viaje', 'Tom & Jerry', 'Antiguas', 'playa']);
+    expect(leerEtiquetasExif(nuevo)).toEqual(['Antiguas', 'viaje', 'playa']);
+    expect(contiene(nuevo, 'xmp:Rating="5"')).toBe(true);
+    expect(new TextDecoder().decode(leerMeta(nuevo).xmp!).match(/<dc:subject>/g)).toHaveLength(1);
+  });
+
+  it('cambiar las etiquetas partiendo del original no deja las anteriores', async () => {
+    const b = await conExif();
+    const original = leerMeta(b);
+    const una = conCambios(b, { etiquetas: ['playa', 'abuela'] }, original);
+    const otra = conCambios(una, { etiquetas: ['montaña'] }, original);
+    expect(leerEtiquetasXmp(otra)).toEqual(['montaña']);
+    expect(leerEtiquetasExif(otra)).toEqual(['montaña']);
+    expect(contiene(otra, 'abuela')).toBe(false);
+  });
+
+  it('sin etiquetas no se toca nada de eso', async () => {
+    const b = await conExif();
+    expect(conCambios(b, { etiquetas: [] })).toEqual(b);
   });
 });

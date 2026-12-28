@@ -7,6 +7,10 @@
 // La descripción va en dos sitios, para que la lea el mayor número de programas:
 //   - EXIF ImageDescription (la que lee Google Fotos, y en Windows sale en Propiedades);
 //   - XMP dc:description (el estándar moderno, en UTF-8).
+// Las etiquetas (palabras clave) también van en dos sitios:
+//   - XMP dc:subject (el estándar: Lightroom, digiKam, Bridge…);
+//   - EXIF XPKeywords (las «Etiquetas» de Propiedades en Windows).
+// Las palabras clave que ya traía la foto se conservan; las de la página se añaden detrás.
 // La fecha va en EXIF DateTimeOriginal (la que usan Google Fotos y ordenar-fotos), DateTimeDigitized
 // y DateTime. Si el XMP traía otra fecha de la foto, se quita para que no lleve la contraria.
 //
@@ -24,6 +28,17 @@ export interface Cambios {
   descripcion?: string;
   /** Fecha y hora «AAAA-MM-DDTHH:MM:SS»; vacía o ausente = no se toca. */
   fecha?: string;
+  /** Etiquetas (palabras clave); vacía o ausente = no se toca. */
+  etiquetas?: string[];
+}
+const hayEtiquetas = (c: Cambios) => Boolean(c.etiquetas?.length);
+/** Las de antes y las nuevas, sin repetir (sin distinguir mayúsculas), en ese orden. */
+function juntar(antes: string[], nuevas: string[]): string[] {
+  const lista: string[] = [];
+  for (const e of [...antes, ...nuevas].map((x) => x.trim()).filter(Boolean)) {
+    if (!lista.some((x) => x.toLocaleLowerCase('es') === e.toLocaleLowerCase('es'))) lista.push(e);
+  }
+  return lista;
 }
 export interface Meta {
   exif: Uint8Array | null;
@@ -36,6 +51,7 @@ const XMP_ID = texto('http://ns.adobe.com/xap/1.0/\0');
 const MAX_SEGMENTO = 0xffff - 2;
 const ETIQUETA = {
   descripcion: 0x010e,
+  palabrasClave: 0x9c9e, // XPKeywords: UTF-16LE, separadas por «;»
   fechaModificacion: 0x0132,
   punteroExif: 0x8769,
   fechaOriginal: 0x9003,
@@ -135,6 +151,21 @@ const ascii = (s: string): Valor => {
   const bytes = texto(s + '\0');
   return { tipo: 2, cuenta: bytes.length, bytes };
 };
+/** XPKeywords: bytes en UTF-16LE (siempre, sea cual sea el orden del TIFF), con dos ceros al final. */
+const ucs2 = (s: string): Valor => {
+  const bytes = new Uint8Array((s.length + 1) * 2);
+  for (let k = 0; k < s.length; k++) {
+    bytes[k * 2] = s.charCodeAt(k) & 0xff;
+    bytes[k * 2 + 1] = s.charCodeAt(k) >> 8;
+  }
+  return { tipo: 1, cuenta: bytes.length, bytes };
+};
+const deUcs2 = (b: Uint8Array) => {
+  let t = '';
+  for (let k = 0; k + 1 < b.length; k += 2) t += String.fromCharCode(b[k] | (b[k + 1] << 8));
+  return t.replace(/\0+$/, '');
+};
+const partirPalabras = (t: string) => t.split(';').map((x) => x.trim()).filter(Boolean);
 const fechaExif = (f: string) => {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(f)) throw new Error(`fecha no válida: ${f}`);
   return f.replace(/-/g, ':').replace('T', ' ');
@@ -234,12 +265,17 @@ class Tiff {
 
 /** Segmento EXIF con estos cambios, partiendo del que había (o de ninguno). */
 export function exifConCambios(exif: Uint8Array | null, cambios: Cambios): Uint8Array | null {
-  if (!cambios.descripcion && !cambios.fecha) return exif;
+  if (!cambios.descripcion && !cambios.fecha && !hayEtiquetas(cambios)) return exif;
   // Sin EXIF: se parte de una cabecera TIFF vacía (little endian), sin IFD0 todavía.
   const tiff = new Tiff(exif ? exif.slice(EXIF_ID.length) : new Uint8Array([0x49, 0x49, 42, 0, 0, 0, 0, 0]));
   const ifd0 = exif ? tiff.ifd0 : null;
   const c0 = new Map<number, Valor | null>();
   if (cambios.descripcion) c0.set(ETIQUETA.descripcion, ascii(cambios.descripcion));
+  if (hayEtiquetas(cambios)) {
+    const antes = ifd0 !== null ? tiff.buscar(ifd0, ETIQUETA.palabrasClave) : null;
+    const previas = antes ? partirPalabras(deUcs2(tiff.valor(antes).bytes)) : [];
+    c0.set(ETIQUETA.palabrasClave, ucs2(juntar(previas, cambios.etiquetas!).join(';')));
+  }
   if (cambios.fecha) {
     const f = fechaExif(cambios.fecha);
     c0.set(ETIQUETA.fechaModificacion, ascii(f));
@@ -272,6 +308,15 @@ function leerEtiqueta(buf: Uint8Array, enExif: boolean, etiqueta: number): strin
 /** Descripción EXIF tal cual (UTF-8), para comprobar lo escrito sin depender de otras librerías. */
 export const leerDescripcionExif = (buf: Uint8Array) => leerEtiqueta(buf, false, ETIQUETA.descripcion);
 
+/** Etiquetas EXIF (XPKeywords). */
+export function leerEtiquetasExif(buf: Uint8Array): string[] {
+  const exif = leerMeta(buf).exif;
+  if (!exif) return [];
+  const tiff = new Tiff(exif.slice(EXIF_ID.length));
+  const e = tiff.buscar(tiff.ifd0, ETIQUETA.palabrasClave);
+  return e ? partirPalabras(deUcs2(tiff.valor(e).bytes)) : [];
+}
+
 /** Fecha EXIF DateTimeOriginal como «AAAA-MM-DDTHH:MM:SS». */
 export function leerFechaExif(buf: Uint8Array): string | null {
   const f = leerEtiqueta(buf, true, ETIQUETA.fechaOriginal);
@@ -282,6 +327,14 @@ export function leerFechaExif(buf: Uint8Array): string | null {
 // ── XMP ──────────────────────────────────────────────────────────────────────
 
 const escXml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+const deXml = (s: string) =>
+  s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, '&');
+/** Las palabras de dc:subject de un XMP. */
+function etiquetasDeXml(xml: string): string[] {
+  const m = xml.match(/<dc:subject[\s>][\s\S]*?<\/dc:subject>/);
+  if (!m) return [];
+  return [...m[0].matchAll(/<rdf:li[^>]*>([\s\S]*?)<\/rdf:li>/g)].map((x) => deXml(x[1]).trim()).filter(Boolean);
+}
 // Fechas de la foto que algunos programas guardan en XMP: si se corrige la fecha, se quitan.
 const FECHAS_XMP = ['xmp:CreateDate', 'photoshop:DateCreated', 'exif:DateTimeOriginal', 'exif:DateTimeDigitized'];
 
@@ -295,9 +348,17 @@ function quitarPropiedad(xml: string, nombre: string): string {
 
 /** Segmento XMP con estos cambios. Conserva el resto del XMP que había; sin XMP, solo se crea si hay descripción. */
 export function xmpConCambios(xmp: Uint8Array | null, cambios: Cambios): Uint8Array | null {
-  const bloque = cambios.descripcion
-    ? '<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:description><rdf:Alt>' +
-      `<rdf:li xml:lang="x-default">${escXml(cambios.descripcion)}</rdf:li></rdf:Alt></dc:description></rdf:Description>`
+  const xmlAntes = xmp ? new TextDecoder('utf-8', { fatal: true }).decode(xmp.subarray(XMP_ID.length)) : '';
+  const propiedades: string[] = [];
+  if (cambios.descripcion) {
+    propiedades.push(`<dc:description><rdf:Alt><rdf:li xml:lang="x-default">${escXml(cambios.descripcion)}</rdf:li></rdf:Alt></dc:description>`);
+  }
+  if (hayEtiquetas(cambios)) {
+    const todas = juntar(etiquetasDeXml(xmlAntes), cambios.etiquetas!);
+    propiedades.push(`<dc:subject><rdf:Bag>${todas.map((e) => `<rdf:li>${escXml(e)}</rdf:li>`).join('')}</rdf:Bag></dc:subject>`);
+  }
+  const bloque = propiedades.length
+    ? `<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">${propiedades.join('')}</rdf:Description>`
     : '';
   if (!xmp) {
     if (!bloque) return null;
@@ -306,10 +367,12 @@ export function xmpConCambios(xmp: Uint8Array | null, cambios: Cambios): Uint8Ar
       `<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">${bloque}</rdf:RDF></x:xmpmeta><?xpacket end="w"?>`;
     return concatenar(XMP_ID, texto(paquete));
   }
-  if (!cambios.descripcion && !cambios.fecha) return xmp;
-  let xml = new TextDecoder('utf-8', { fatal: true }).decode(xmp.subarray(XMP_ID.length));
+  if (!cambios.descripcion && !cambios.fecha && !hayEtiquetas(cambios)) return xmp;
+  let xml = xmlAntes;
   if (!xml.includes('</rdf:RDF>')) throw new Error('XMP sin rdf:RDF');
-  if (cambios.descripcion) xml = quitarPropiedad(xml, 'dc:description').replace('</rdf:RDF>', bloque + '</rdf:RDF>');
+  if (cambios.descripcion) xml = quitarPropiedad(xml, 'dc:description');
+  if (hayEtiquetas(cambios)) xml = quitarPropiedad(xml, 'dc:subject');
+  if (bloque) xml = xml.replace('</rdf:RDF>', bloque + '</rdf:RDF>');
   if (cambios.fecha) for (const p of FECHAS_XMP) xml = quitarPropiedad(xml, p);
   return concatenar(XMP_ID, texto(xml));
 }
@@ -322,6 +385,12 @@ export function leerDescripcionXmp(buf: Uint8Array): string | null {
   const m = xml.match(/<dc:description[\s>][\s\S]*?<rdf:li[^>]*>([\s\S]*?)<\/rdf:li>/);
   if (!m) return null;
   return m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+}
+
+/** Etiquetas XMP (dc:subject). */
+export function leerEtiquetasXmp(buf: Uint8Array): string[] {
+  const xmp = leerMeta(buf).xmp;
+  return xmp ? etiquetasDeXml(new TextDecoder().decode(xmp.subarray(XMP_ID.length))) : [];
 }
 
 // ── Todo junto ───────────────────────────────────────────────────────────────
