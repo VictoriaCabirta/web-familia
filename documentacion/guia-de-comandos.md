@@ -27,6 +27,7 @@ Antes de los pasos, conviene saber dónde se guarda cada cosa:
 | Descripciones y fechas corregidas | En el navegador, hasta escribirlas en las fotos | «Exportar», `escribir-en-fotos` y después `actualizar-fotos`. |
 | Fotos marcadas para borrar | En el navegador, hasta ejecutar el `.ps1` | «Mandar las marcadas a la papelera», ejecutar el `.ps1` y después `actualizar-fotos`. |
 | Grupos y álbumes hechos a mano (📖) | En el navegador | «Exportar» y `--datos` en `proponer-albumes` (o `escribir-en-fotos`, que los guarda en `privado/descripciones.json`). |
+| Etiquetas, y grupos o álbumes hechos con etiquetas | En el navegador (las ven el calendario, la revisión y el álbum) | Nada para verlas en las páginas. Para imprimir un álbum hecho con etiquetas, como los demás: «Exportar» y `--datos` en `proponer-albumes`. |
 | Separar, unir y «Guardar» en la revisión | En el navegador, hasta guardarlas | «Exportar decisiones y guardadas…», `guardar-decisiones` y `actualizar-fotos`. |
 | Fotos nuevas en la carpeta | En la carpeta de fotos | `actualizar-fotos`. |
 

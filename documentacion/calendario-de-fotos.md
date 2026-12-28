@@ -2,7 +2,7 @@
 
 Ordena por fecha las fotos y vídeos de la familia (desde la más antigua, sin límite), detecta las repetidas y las agrupa por parecido. Todo ocurre en tu ordenador y el resultado se queda en `privado/`: no se publica ni se sube nada.
 
-Este documento explica cómo usarlo paso a paso: ordenar, revisar repetidas y ráfagas, el calendario, las descripciones, las fechas y la corrección de grupos. El resumen de los comandos está en el [README](../README.md#comandos).
+Este documento explica cómo usarlo paso a paso: ordenar, revisar repetidas y ráfagas, el calendario, las etiquetas, las descripciones, las fechas y la corrección de grupos. El resumen de los comandos está en el [README](../README.md#comandos).
 
 **Sin conexión.** `ordenar-fotos`, `revisar-fotos`, `ver-calendario`, `escribir-en-fotos`, `guardar-decisiones`, `borrar-en-google`, `comprobar-google`, `archivar-fotos` y `recuperar-archivo` se ejecutan con la red bloqueada (`scripts/sin-red.ts`) y con el modo de permisos de Node: solo pueden escribir en `privado/` y no pueden lanzar otros programas, salvo `archivar-fotos` y `recuperar-archivo`, que lanzan 7-Zip, cjxl y djxl (programas sin conexión). Node avisa de que `--allow-addons` debilita los permisos: hace falta para `sharp`, que lee las imágenes y no se conecta a nada; la red sigue bloqueada.
 
@@ -23,11 +23,12 @@ Este documento explica cómo usarlo paso a paso: ordenar, revisar repetidas y r�
    - **Girar** (↺ ↻ en el visor, o R; con Mayús, a la izquierda): solo para ver mejor una foto tumbada. No cambia el fichero ni se guarda: al pasar a otra foto vuelve derecha. Igual en `revisar-fotos`.
    - **Grupos**: se crean desde «Añadir a grupo o álbum → Nuevo grupo…» y se ven en la pestaña «Grupos», donde se renombran, se describen o se eliminan (eliminar un grupo no borra sus fotos).
    - **Álbumes para imprimir**: selecciona fotos y pulsa «📖 Crear álbum…» (propone un nombre con las fechas). Es un grupo marcado con 📖: se ve en «Grupos», se le añaden fotos con «Añadir a grupo o álbum…» y se le quitan con «Quitar del grupo»; «📖 Hacer álbum» o «Ya no es un álbum» cambia cualquier grupo. Para maquetarlo, «Exportar» enseña las dos órdenes: `npm run proponer-albumes -- --datos "<Descargas>\datos-fotos-….json"` y `npm run album` (el editor, ver [Álbumes para imprimir](albumes-para-imprimir.md#editor-del-álbum)). En las propuestas sale el primero, como «Hecho a mano»: con todas sus fotos (aunque sean de la misma ráfaga o no lleguen a los umbrales de calidad, con un aviso), sin mínimo ni máximo, y con la descripción del grupo. Los vídeos, las marcadas para borrar y las que ya no existen no entran (también lo avisa).
+   - **Etiquetas y grupos desde cualquier página** (calendario, revisar y álbum): «🏷 Etiquetas y grupos…» en la barra de selección, o la tecla E con una foto en grande. Ver [Etiquetas y grupos](#etiquetas-y-grupos).
    - **Descripciones** (✎, o D) de una foto, de un día o de un grupo.
    - **Cambiar fecha** (📅, o C en el visor): ver «Corregir fechas» más abajo.
    - **Varias a la vez**: la casilla de cada foto la selecciona (con Mayús, el tramo desde la anterior; «Seleccionar todas» para el día o el grupo). La barra de abajo aplica favoritas, borrar, grupo o álbum, descripción o fecha a todas las seleccionadas.
    - Todo se guarda en el navegador. «Exportar» descarga una copia (`datos-fotos-….json`) e «Importar» la recupera; conviene exportar de vez en cuando, porque borrar los datos del navegador lo pierde. La copia tiene tus descripciones: no la subas a ningún sitio.
-   - La dirección guarda dónde estás (`#2019-05-12`, `#favoritas/2019-05`, `#grupos/…`) para volver al recargar. Si se borraron fotos después de ordenar, no salen y avisa de que conviene ejecutar `npm run actualizar-fotos`.
+   - La dirección guarda dónde estás (`#2019-05-12`, `#favoritas/2019-05`, `#grupos/…`, `#etiquetas/…`) para volver al recargar. Si se borraron fotos después de ordenar, no salen y avisa de que conviene ejecutar `npm run actualizar-fotos`.
 5. `npm run escribir-en-fotos -- --datos "<Descargas>/datos-fotos-….json" [--probar]`: escribe dentro de los **JPG originales** las descripciones (EXIF `ImageDescription`, la que lee Google Fotos, y XMP `dc:description`) y las fechas corregidas (EXIF `DateTimeOriginal`, `DateTimeDigitized` y `DateTime`; si el XMP traía otra fecha de la foto, se quita). La página muestra la orden exacta al pulsar «Exportar». Con `--probar` solo cuenta lo que haría.
    - Solo cambia la cabecera: la imagen no se vuelve a comprimir, el resto del EXIF (GPS, cámara…) no se mueve y lo que va detrás de la imagen (el vídeo de una foto en movimiento) se copia igual. Antes de sustituir cada original comprueba que la imagen decodificada es idéntica y que la descripción y la fecha se leen bien; se escribe en un temporal y se renombra, y se conserva la fecha de modificación del fichero.
    - Deja las fotos como la copia exportada: escribe lo nuevo o cambiado y, a las que ya no tienen ni descripción ni fecha corregida, les devuelve sus metadatos originales (guardados en `privado/cache-fotos/metadatos-originales/` antes del primer cambio). Cambiar algo no deja lo anterior escondido en el fichero.
@@ -36,6 +37,20 @@ Este documento explica cómo usarlo paso a paso: ordenar, revisar repetidas y r�
    - Ojo al subir a Google Fotos fotos que ya estaban allí: al cambiar el fichero, Google no la reconoce como la misma y puede quedar duplicada.
 
 **`npm run actualizar-fotos`** hace los pasos 2, 3 y 4 seguidos con la carpeta de la última vez. Úsalo después de borrar fotos, de escribir fechas o descripciones, o de añadir fotos nuevas, y recarga las páginas con F5. Las páginas son ficheros fijos: no se actualizan solas.
+
+## Etiquetas y grupos
+
+Las etiquetas (playa, abuela, Navidad…) sirven para encontrar fotos de cualquier fecha y hacer con ellas grupos o álbumes. Una foto puede tener varias.
+
+- **Dónde se ponen.** En el calendario, en revisar-fotos y en el editor del álbum:
+  - con varias fotos seleccionadas, «🏷 Etiquetas y grupos…» en la barra de abajo;
+  - con una foto en grande, el botón «🏷 Etiquetas» o la tecla E;
+  - en el álbum, en el panel de la foto elegida.
+- **La ventana.** Se escribe una etiqueta nueva y se pulsa Intro; varias a la vez, separadas por comas. Las que ya existen salen como botones: un clic se la pone a todas las fotos elegidas y otro se la quita. En azul oscuro, la tienen todas; en azul claro, solo algunas. «Abuela» y «abuela» son la misma etiqueta. En la misma ventana se meten las fotos en un grupo o se crea uno nuevo.
+- **Pestaña «🏷 Etiquetas» del calendario.** Al pulsar una o varias etiquetas salen sus fotos: con varias, se elige si tienen que tenerlas todas a la vez o cualquiera. Desde ahí se renombra una etiqueta (si ya existe otra con ese nombre, se juntan) o se quita de todas sus fotos (las fotos no se borran).
+- **Grupos y álbumes que se actualizan solos.** «📖 Hacer un álbum con estas» (en la pestaña de etiquetas) o «＋ Grupo o álbum con grupos y etiquetas…» (en «Grupos») juntan varios grupos y etiquetas: las fotos que estén en cualquiera de ellos, o en todos a la vez. Si después se le pone la etiqueta a otra foto, entra sola. Se distinguen por «🏷 Se actualiza solo» y no se les añaden ni quitan fotos a mano: «🏷 Cambiar grupos y etiquetas» cambia la regla, y «Fijar las fotos» lo convierte en un grupo normal con las fotos que tiene en ese momento.
+- **Para imprimir**, un álbum hecho con etiquetas funciona como los demás: «Exportar» guarda sus fotos de ese momento y `npm run proponer-albumes -- --datos …` lo recoge como «Hecho a mano».
+- **Dónde se guardan.** En el navegador, como las favoritas y los grupos; «Exportar» del calendario las incluye en la copia e «Importar» las recupera (una copia de antes de las etiquetas no borra las que hay). Las tres páginas ven las mismas si el navegador comparte los datos entre ellas (Chrome y Edge lo hacen); si una está abierta en otra pestaña, se actualiza sola. Por ahora no se escriben dentro de las fotos.
 
 ## Añadir descripciones a las fotos
 

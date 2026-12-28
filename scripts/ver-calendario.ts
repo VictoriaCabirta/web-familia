@@ -8,6 +8,9 @@
 //   - marcar para borrar y generar una orden de PowerShell que las manda a la papelera;
 //   - crear grupos propios y añadirles fotos; un grupo puede ser un álbum para imprimir
 //     («📖 Crear álbum…»: lo recoge npm run proponer-albumes con la copia de «Exportar»);
+//   - poner etiquetas a las fotos (playa, abuela…), verlas por etiquetas y hacer grupos o álbumes
+//     con varios grupos y etiquetas que se actualizan solos (las etiquetas y los grupos se comparten
+//     con revisar-fotos y el álbum: scripts/etiquetas-pagina.js);
 //   - escribir descripciones de fotos, de días y de grupos;
 //   - seleccionar varias fotos y hacer cualquiera de esas cosas con todas a la vez.
 // Todo eso se guarda en el navegador; «Exportar» lo descarga en un .json como copia de seguridad.
@@ -47,6 +50,8 @@ if (!calendario.origen) {
   process.exit(1);
 }
 const origenRelativo = relative(raiz, calendario.origen).replaceAll('\\', '/');
+// Etiquetas y grupos: el mismo código en el calendario, revisar-fotos y el álbum.
+const moduloEtiquetas = await readFile(new URL('./etiquetas-pagina.js', import.meta.url), 'utf8');
 
 // ── Fotos ────────────────────────────────────────────────────────────────────
 
@@ -188,6 +193,15 @@ const html = `<!DOCTYPE html>
   .es-album { display: inline-block; margin-bottom: 2px; padding: 0 6px; border-radius: 4px; background: #efe6d2; color: #6b4e16; font-size: 12px; }
   .tarjeta-grupo small { color: #777; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .grupo-acciones { display: flex; gap: 6px; flex-wrap: wrap; }
+  .es-regla { display: inline-block; margin: 0 0 2px 4px; padding: 0 6px; border-radius: 4px; background: #e3eef8; color: #24527a; font-size: 12px; }
+  .lista-grupos .nuevo-regla { width: 100%; }
+  .lista-grupos .nuevo-regla button, .panel-et .acciones-et button { padding: 4px 12px; border: 1px solid #2f5d8a; border-radius: 6px; background: #fff; color: #2f5d8a; }
+  .panel-et { background: #fff; border: 1px solid #e2e0da; border-radius: 10px; padding: 12px 16px; }
+  .panel-et .tira { margin: 6px 0 10px; }
+  .panel-et .acciones-et { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .r-bloque { margin: 10px 0; } .r-lista { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; max-height: 26vh; overflow: auto; }
+  .r-lista label { white-space: nowrap; } .r-lista small { color: #888; }
+  #v-etiquetas .et-chips-foto { display: inline-flex; margin: 0; }
   footer { position: fixed; bottom: 0; left: 0; right: 0; z-index: 5; background: #fff; border-top: 1px solid #ccc; box-shadow: 0 -2px 10px #0001; }
   footer > div { padding: 8px 24px; display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; }
   #pie-sel { background: #e8f0f8; border-bottom: 1px solid #c9d8e8; }
@@ -230,8 +244,9 @@ const html = `<!DOCTYPE html>
     <button data-vista="todas">Todas</button>
     <button data-vista="favoritas">★ Favoritas<small id="n-fav"></small></button>
     <button data-vista="grupos">Grupos<small id="n-grupos"></small></button>
+    <button data-vista="etiquetas">🏷 Etiquetas<small id="n-etiquetas"></small></button>
   </div>
-  <div class="copia" title="Favoritas, grupos, descripciones y marcas se guardan en este navegador. Exporta una copia de vez en cuando.">
+  <div class="copia" title="Favoritas, grupos, etiquetas, descripciones y marcas se guardan en este navegador. Exporta una copia de vez en cuando.">
     Mis datos: <button id="exportar">Exportar</button><button id="importar">Importar</button>
     <input type="file" id="fichero" accept=".json,application/json" hidden>
   </div>
@@ -248,6 +263,7 @@ const html = `<!DOCTYPE html>
   </div>
   <div class="vacio-vista" id="vacio" hidden></div>
   <div class="lista-grupos" id="grupos"></div>
+  <div class="panel-et" id="etiquetas"></div>
   <section class="detalle" id="detalle" hidden></section>
   <section class="detalle" id="aparte" hidden></section>
 </main>
@@ -261,6 +277,7 @@ const html = `<!DOCTYPE html>
     <select id="a-grupo"></select>
     <button data-acc="album" title="Hacer un álbum para imprimir con estas fotos (se edita con npm run album)">📖 Crear álbum…</button>
     <button data-acc="quitar-grupo" id="quitar-grupo">Quitar del grupo</button>
+    <button data-acc="etiquetas" title="Ponerles o quitarles etiquetas, y meterlas en grupos (también desde revisar y el álbum)">🏷 Etiquetas y grupos…</button>
     <button data-acc="describir">✎ Describir</button>
     <button data-acc="fecha">📅 Cambiar fecha</button>
     <button data-acc="limpiar">Quitar la selección (Esc)</button>
@@ -283,11 +300,12 @@ const html = `<!DOCTYPE html>
     <button id="v-fav">☆ Favorita</button>
     <button id="v-borrar">🗑 Borrar</button>
     <button id="v-desc">✎ Describir</button>
+    <button id="v-et" title="Etiquetas y grupos de esta foto (E)">🏷 Etiquetas</button><span id="v-etiquetas"></span>
     <button id="v-cfecha">📅 Fecha</button>
     <button id="v-izq" type="button" title="Girar a la izquierda (Mayús+R). Solo para verla: el fichero no cambia">↺</button>
     <button id="v-der" type="button" title="Girar a la derecha (R). Solo para verla: el fichero no cambia">↻</button>
     <a id="v-abrir" target="_blank">Abrir el original</a>
-    <span><kbd>←</kbd> <kbd>→</kbd> pasar · <kbd>R</kbd> girar · <kbd>F</kbd> favorita · <kbd>B</kbd> borrar · <kbd>D</kbd> describir · <kbd>C</kbd> cambiar fecha · <kbd>Esc</kbd> cerrar</span>
+    <span><kbd>←</kbd> <kbd>→</kbd> pasar · <kbd>R</kbd> girar · <kbd>F</kbd> favorita · <kbd>B</kbd> borrar · <kbd>D</kbd> describir · <kbd>E</kbd> etiquetas · <kbd>C</kbd> cambiar fecha · <kbd>Esc</kbd> cerrar</span>
   </div>
 </div>
 <div id="fecha" class="ventana" role="dialog">
@@ -328,10 +346,26 @@ const html = `<!DOCTYPE html>
     <button id="cerrar-orden">Cerrar</button>
   </div>
 </div>
+<div id="regla" class="ventana" role="dialog">
+  <div class="caja">
+    <b id="r-titulo"></b>
+    <p class="nota">Marca grupos y etiquetas. Las fotos se eligen solas, y cambian si después cambias las etiquetas o los grupos.</p>
+    <div class="r-bloque"><b>Grupos</b><div class="r-lista" id="r-grupos"></div></div>
+    <div class="r-bloque"><b>🏷 Etiquetas</b><div class="r-lista" id="r-etiquetas"></div></div>
+    <p><label>Fotos que estén en <select id="r-modo">
+      <option value="alguna">cualquiera de los marcados (todas juntas)</option>
+      <option value="todas">todos los marcados a la vez</option>
+    </select></label></p>
+    <p id="r-resumen"></p>
+    <p><label>Nombre <input id="r-nombre" maxlength="80" size="40"></label></p>
+    <p id="r-error" class="aviso"></p>
+    <button id="r-album">📖 Guardar como álbum</button> <button id="r-grupo">Guardar como grupo</button> <button id="r-cancelar">Cancelar</button>
+  </div>
+</div>
 <div id="exportado" class="ventana" role="dialog">
   <div class="caja">
     <b>Copia descargada: <span id="x-nombre"></span></b>
-    <p>Tiene tus favoritas, grupos, descripciones, fechas corregidas y marcas. Guárdala en un sitio seguro y no la subas a ningún sitio.</p>
+    <p>Tiene tus favoritas, grupos, etiquetas, descripciones, fechas corregidas y marcas. Guárdala en un sitio seguro y no la subas a ningún sitio.</p>
     <p><b>Para escribir las descripciones y las fechas corregidas dentro de las fotos JPG</b> (solo cambia su cabecera, la imagen no se toca),
       ejecuta en PowerShell, en la carpeta del proyecto, primero la prueba (no cambia nada, solo cuenta) y después la de verdad: <button id="x-copiar">Copiar las dos</button></p>
     <code id="x-probar"></code>
@@ -345,6 +379,9 @@ const html = `<!DOCTYPE html>
     <button id="cerrar-exportado">Cerrar</button>
   </div>
 </div>
+<script>
+${moduloEtiquetas}
+</script>
 <script>
 // ── Datos ──
 // [día, hora, enlace, miniatura, vídeo, aviso, ruta completa, bytes]; las fechadas van en orden y primero.
@@ -364,16 +401,32 @@ const K = { fav: BASE + ':favoritas', borrar: BASE + ':borrar', grupos: BASE + '
 function leer(k, def) {
   try { return JSON.parse(localStorage.getItem(k)) ?? def; } catch { return def; }
 }
-const estado = {
-  favoritas: new Set(leer(K.fav, [])),
-  // Las marcas de fotos que ya no existen (ya se borraron) se olvidan.
-  borrar: new Set(leer(K.borrar, []).filter((r) => indicePorRuta.has(r))),
-  grupos: leer(K.grupos, []),
-  desc: leer(K.desc, {}),
-  descDias: leer(K.descDias, {}),
-  // Fechas corregidas a mano: ruta → «AAAA-MM-DDTHH:MM:SS».
-  fechas: leer(K.fechas, {}),
-};
+const estado = {};
+function cargarEstado() {
+  Object.assign(estado, {
+    favoritas: new Set(leer(K.fav, [])),
+    // Las marcas de fotos que ya no existen (ya se borraron) se olvidan.
+    borrar: new Set(leer(K.borrar, []).filter((r) => indicePorRuta.has(r))),
+    grupos: leer(K.grupos, []),
+    desc: leer(K.desc, {}),
+    descDias: leer(K.descDias, {}),
+    // Fechas corregidas a mano: ruta → «AAAA-MM-DDTHH:MM:SS».
+    fechas: leer(K.fechas, {}),
+  });
+}
+cargarEstado();
+// Etiquetas (y grupos desde otras páginas): las guarda el módulo común; aquí solo se vuelve a pintar.
+let listo = false;
+const ET = crearEtiquetas(ORIGEN, () => {
+  estado.grupos = leer(K.grupos, []);
+  if (listo) cambio();
+});
+// Otra pestaña (otra página de fotos o este mismo calendario) cambió algo: se recarga todo.
+window.addEventListener('storage', (e) => {
+  if (!e.key || !e.key.startsWith(BASE + ':') || e.key === BASE + ':etiquetas') return;
+  cargarEstado();
+  if (listo) { indexar(); pintar(false); }
+});
 // Fecha con la que sale cada foto: la corregida a mano si la hay; si no, la de los ficheros.
 const DIA = [], HORA = [];
 function aplicarFechas() {
@@ -430,12 +483,16 @@ function aviso(texto) {
 // location.replace y no history.replaceState: este último está prohibido en páginas file:// en algunos navegadores.
 function marcarEnlace() {
   const clave = vista === 'grupos' ? 'grupos' + (grupoAbierto ? '/' + grupoAbierto : '')
+    : vista === 'etiquetas' ? 'etiquetas' + (filtroEt.etiquetas.length ? '/' + filtroEt.modo + '/' + filtroEt.etiquetas.map(encodeURIComponent).join(',') : '')
     : (vista === 'favoritas' ? 'favoritas/' : '') + (diaElegido || mesActual || '');
   if (location.hash !== '#' + clave) location.replace('#' + clave);
 }
 
 // ── Vistas: todas, solo favoritas (su propio calendario) o grupos ──
 let vista = 'todas', mesActual = null, diaElegido = null, grupoAbierto = null;
+// En la vista de etiquetas: las elegidas y si las fotos tienen que tenerlas todas o alguna.
+let filtroEt = { etiquetas: [], modo: 'todas' };
+const esCalendario = () => vista === 'todas' || vista === 'favoritas';
 let fechadas = [], aparte = [], porDia = new Map(), porMes = new Map(), porAño = new Map(), meses = [], años = [];
 function indexar() {
   aplicarFechas();
@@ -516,9 +573,11 @@ function pintar(arriba) {
   for (const b of document.querySelectorAll('.vistas button')) b.classList.toggle('activo', b.dataset.vista === vista);
   $('n-fav').textContent = ' ' + FOTOS.filter((f, i) => esFav(i)).length;
   $('n-grupos').textContent = ' ' + estado.grupos.length;
-  const enCalendario = vista !== 'grupos';
+  $('n-etiquetas').textContent = ' ' + etiquetasVivas().size;
+  const enCalendario = esCalendario();
   $('zona-calendario').hidden = !enCalendario || !meses.length;
-  $('grupos').hidden = enCalendario;
+  $('grupos').hidden = vista !== 'grupos';
+  $('etiquetas').hidden = vista !== 'etiquetas';
   const vacio = $('vacio');
   vacio.hidden = true;
   if (enCalendario) {
@@ -530,7 +589,8 @@ function pintar(arriba) {
     pintarDia();
     pintarAparte();
   } else {
-    pintarGrupos();
+    if (vista === 'grupos') pintarGrupos();
+    else pintarEtiquetas();
     $('aparte').hidden = true;
   }
   pintarPie();
@@ -633,16 +693,203 @@ function pintarAparte() {
   sec.append(cab, nota, listaDeFotos(aparte, 'aparte'));
 }
 function fotosDeGrupo(g) {
+  if (g.regla) return fotosDeRegla(g.regla);
   return g.fotos.map((r) => indicePorRuta.get(r)).filter((i) => i !== undefined).sort((a, b) => a - b);
 }
+const nuevoIdGrupo = () => 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+// ── Grupos hechos con una regla ──
+// { grupos: [ids], etiquetas: [...], modo: 'alguna' | 'todas' }: las fotos que están en alguno (o en
+// todos a la vez) de esos grupos y etiquetas. Se calculan cada vez, así que siguen a las etiquetas.
+// Solo con grupos normales: un grupo con regla no entra en otra regla.
+function fotosDeRegla(r) {
+  const condiciones = [];
+  for (const id of r?.grupos || []) {
+    const g = estado.grupos.find((x) => x.id === id && !x.regla);
+    if (g) { const s = new Set(g.fotos); condiciones.push((rt) => s.has(rt)); }
+  }
+  for (const e of r?.etiquetas || []) condiciones.push((rt) => ET.de(rt).includes(e));
+  if (!condiciones.length) return [];
+  const todas = r.modo === 'todas';
+  const lista = [];
+  for (let i = 0; i < FOTOS.length; i++) {
+    const rt = ruta(i);
+    if (todas ? condiciones.every((c) => c(rt)) : condiciones.some((c) => c(rt))) lista.push(i);
+  }
+  return lista;
+}
+/** «Playa y Abuela» o «Playa o Abuela», con los nombres de los grupos y las etiquetas. */
+function reglaTexto(r, marcas = true) {
+  const partes = [
+    ...(r?.grupos || []).map((id) => estado.grupos.find((x) => x.id === id && !x.regla)).filter(Boolean).map((g) => marcas ? '«' + g.nombre + '»' : g.nombre),
+    ...(r?.etiquetas || []).map((e) => marcas ? '🏷 ' + e : e),
+  ];
+  return partes.join(r?.modo === 'todas' ? ' y ' : ' o ');
+}
+/** Las etiquetas de las fotos que hay en la página, con cuántas tiene cada una. */
+const etiquetasVivas = () => ET.todas(FOTOS.map((f, i) => ruta(i)));
+
+// ── Vista de etiquetas: se eligen una o varias y salen sus fotos ──
+function pintarEtiquetas() {
+  const cont = $('etiquetas');
+  const det = $('detalle');
+  const todas = etiquetasVivas();
+  filtroEt.etiquetas = filtroEt.etiquetas.filter((e) => todas.has(e));
+  cont.replaceChildren();
+  if (!todas.size) {
+    cont.hidden = true;
+    const v = $('vacio');
+    v.hidden = false;
+    v.textContent = 'Aún no hay etiquetas. Selecciona fotos (la casilla de cada una) y pulsa «🏷 Etiquetas y grupos…», o pulsa E con una foto en grande. También se ponen desde revisar-fotos y el álbum.';
+    det.hidden = true;
+    return det.replaceChildren();
+  }
+  const ayuda = document.createElement('div');
+  ayuda.className = 'nota';
+  ayuda.textContent = 'Pulsa una o varias etiquetas para ver sus fotos. Con ellas puedes hacer un grupo o un álbum que se actualiza solo.';
+  const tira = document.createElement('div');
+  tira.className = 'tira';
+  tira.append(...[...todas].map(([e, cuantasTienen]) => {
+    const b = boton('', 'Fotos con «' + e + '»', () => {
+      filtroEt.etiquetas = filtroEt.etiquetas.includes(e) ? filtroEt.etiquetas.filter((x) => x !== e) : [...filtroEt.etiquetas, e];
+      seleccion.clear();
+      pintar(false);
+    });
+    b.append(e, Object.assign(document.createElement('small'), { textContent: cuantasTienen }));
+    b.className = filtroEt.etiquetas.includes(e) ? 'activo' : '';
+    return b;
+  }));
+  cont.append(ayuda, tira);
+  if (filtroEt.etiquetas.length > 1) {
+    const modo = document.createElement('select');
+    modo.id = 'modo-et';
+    modo.append(new Option('Fotos con todas las elegidas a la vez', 'todas'), new Option('Fotos con cualquiera de las elegidas', 'alguna'));
+    modo.value = filtroEt.modo;
+    modo.onchange = () => { filtroEt.modo = modo.value; seleccion.clear(); pintar(false); };
+    cont.append(modo);
+  }
+  det.hidden = !filtroEt.etiquetas.length;
+  if (det.hidden) return det.replaceChildren();
+  const regla = { grupos: [], etiquetas: [...filtroEt.etiquetas], modo: filtroEt.etiquetas.length > 1 ? filtroEt.modo : 'alguna' };
+  const lista = fotosDeRegla(regla);
+  det.replaceChildren();
+  const cab = document.createElement('div');
+  cab.className = 'cabecera';
+  const h = document.createElement('h3');
+  h.textContent = reglaTexto(regla);
+  const nota = document.createElement('span');
+  nota.className = 'nota';
+  nota.textContent = cuantas(lista);
+  const acciones = document.createElement('div');
+  acciones.className = 'grupo-acciones';
+  acciones.append(
+    botonSeleccionarTodas(lista),
+    boton('📖 Hacer un álbum con estas', 'Álbum para imprimir con las fotos que tengan estas etiquetas (se actualiza solo)', () => abrirRegla({ regla, nombre: reglaTexto(regla, false) })),
+    boton('Hacer un grupo con estas', 'Grupo con las fotos que tengan estas etiquetas (se actualiza solo)', () => abrirRegla({ regla, nombre: reglaTexto(regla, false) })),
+  );
+  if (filtroEt.etiquetas.length === 1) {
+    const e = filtroEt.etiquetas[0];
+    acciones.append(
+      boton('✎ Renombrar la etiqueta', 'Cambia el nombre en todas sus fotos (si ya existe otra con ese nombre, se juntan)', async () => {
+        const t = await editor('Nuevo nombre de la etiqueta «' + e + '»', e, true);
+        if (!t || !ET.renombrar(e, t)) return;
+        filtroEt.etiquetas = [[...ET.todas().keys()].find((x) => ET.iguales(x, ET.limpiar(t))) || ET.limpiar(t)];
+        recargarGrupos();
+      }),
+      boton('Eliminar la etiqueta', 'Se quita de todas sus fotos (las fotos no se borran)', () => {
+        if (!confirm('¿Quitar la etiqueta «' + e + '» de sus ' + n(ET.todas().get(e) || 0, 'foto', 'fotos') + '? Las fotos no se borran.')) return;
+        ET.eliminar(e);
+        filtroEt.etiquetas = [];
+        recargarGrupos();
+      }),
+    );
+  }
+  cab.append(h, nota, acciones);
+  det.append(cab, listaDeFotos(lista, 'grupo'));
+}
+function recargarGrupos() {
+  estado.grupos = leer(K.grupos, []);
+  cambio();
+}
+
+// ── Ventana para hacer (o cambiar) un grupo o álbum con grupos y etiquetas ──
+let idRegla = null;
+function abrirRegla({ regla, nombre, grupo }) {
+  idRegla = grupo?.id ?? null;
+  $('r-titulo').textContent = grupo ? 'Cambiar «' + grupo.nombre + '»' : 'Grupo o álbum con grupos y etiquetas';
+  const marcados = (lista, v) => (lista || []).includes(v);
+  const casilla = (valor, texto, cuenta, si) => {
+    const l = document.createElement('label');
+    const c = Object.assign(document.createElement('input'), { type: 'checkbox', value: valor, checked: si });
+    c.onchange = refrescarRegla;
+    l.append(c, ' ' + texto + ' ', Object.assign(document.createElement('small'), { textContent: cuenta }));
+    return l;
+  };
+  const gs = estado.grupos.filter((g) => !g.regla);
+  $('r-grupos').replaceChildren(...(gs.length ? gs.map((g) => casilla(g.id, (g.album ? '📖 ' : '') + g.nombre, fotosDeGrupo(g).length, marcados(regla?.grupos, g.id)))
+    : [Object.assign(document.createElement('span'), { className: 'nota', textContent: 'Aún no hay grupos con fotos elegidas a mano.' })]));
+  const ets = etiquetasVivas();
+  $('r-etiquetas').replaceChildren(...(ets.size ? [...ets].map(([e, c]) => casilla(e, e, c, marcados(regla?.etiquetas, e)))
+    : [Object.assign(document.createElement('span'), { className: 'nota', textContent: 'Aún no hay etiquetas.' })]));
+  $('r-modo').value = regla?.modo === 'todas' ? 'todas' : 'alguna';
+  $('r-nombre').value = nombre || '';
+  $('r-album').textContent = grupo ? 'Guardar' : '📖 Guardar como álbum';
+  $('r-grupo').hidden = Boolean(grupo);
+  refrescarRegla();
+  $('regla').classList.add('abierta');
+  $('r-nombre').focus();
+}
+function leerRegla() {
+  const marcados = (id) => [...$(id).querySelectorAll('input:checked')].map((c) => c.value);
+  return { grupos: marcados('r-grupos'), etiquetas: marcados('r-etiquetas'), modo: $('r-modo').value };
+}
+function refrescarRegla() {
+  const r = leerRegla();
+  const hay = r.grupos.length + r.etiquetas.length;
+  const lista = fotosDeRegla(r);
+  const videos = lista.filter((i) => FOTOS[i][4]).length;
+  $('r-resumen').textContent = hay ? 'Tendrá ' + cuantas(lista) + (videos ? ' (los vídeos no se imprimen)' : '') + ': ' + reglaTexto(r) + '.' : 'Marca al menos un grupo o una etiqueta.';
+  $('r-nombre').placeholder = reglaTexto(r, false);
+  $('r-error').textContent = '';
+}
+function guardarRegla(album) {
+  const r = leerRegla();
+  if (!r.grupos.length && !r.etiquetas.length) return ($('r-error').textContent = 'Marca al menos un grupo o una etiqueta.');
+  const nombre = $('r-nombre').value.replace(/\\s+/g, ' ').trim() || reglaTexto(r, false);
+  const g = idRegla && estado.grupos.find((x) => x.id === idRegla);
+  if (g) Object.assign(g, { nombre, regla: r });
+  else {
+    const nuevo = { id: nuevoIdGrupo(), nombre, descripcion: '', fotos: [], regla: r };
+    if (album) nuevo.album = true;
+    estado.grupos.push(nuevo);
+    grupoAbierto = nuevo.id;
+  }
+  $('regla').classList.remove('abierta');
+  const lista = fotosDeRegla(r);
+  if (!g) { vista = 'grupos'; seleccion.clear(); indexar(); }
+  cambio();
+  aviso((g ? '«' + nombre + '» cambiado' : (album ? 'Álbum' : 'Grupo') + ' «' + nombre + '» creado') + ' con ' + cuantas(lista) + '. Está en «Grupos».' + (album || g?.album ? ' ' + PASOS_ALBUM : ''));
+}
+$('r-modo').onchange = refrescarRegla;
+$('r-album').onclick = () => guardarRegla(true);
+$('r-grupo').onclick = () => guardarRegla(false);
+$('r-cancelar').onclick = () => $('regla').classList.remove('abierta');
 function pintarGrupos() {
   const cont = $('grupos');
   const det = $('detalle');
   cont.replaceChildren();
+  // Grupos o álbumes hechos con otros grupos y etiquetas (si hay con qué hacerlos).
+  if (estado.grupos.some((g) => !g.regla) || etiquetasVivas().size) {
+    const d = document.createElement('div');
+    d.className = 'nuevo-regla';
+    d.append(boton('＋ Grupo o álbum con grupos y etiquetas…', 'Juntar las fotos de varios grupos y etiquetas (todas o las que estén en todos a la vez)',
+      () => abrirRegla({ regla: { grupos: [], etiquetas: [], modo: 'alguna' } })));
+    cont.append(d);
+  }
   if (!estado.grupos.length) {
     const v = $('vacio');
     v.hidden = false;
-    v.textContent = 'Aún no hay grupos ni álbumes. Selecciona fotos en el calendario (la casilla de cada foto) y elige «Añadir a grupo → Nuevo grupo…» o «📖 Crear álbum…».';
+    v.textContent = 'Aún no hay grupos ni álbumes. Selecciona fotos en el calendario (la casilla de cada foto) y elige «Añadir a grupo → Nuevo grupo…», «🏷 Etiquetas y grupos…» o «📖 Crear álbum…».';
     det.hidden = true;
     return;
   }
@@ -656,8 +903,9 @@ function pintarGrupos() {
     const b = document.createElement('b');
     b.textContent = g.nombre;
     const s = document.createElement('small');
-    s.textContent = cuantas(lista) + (g.descripcion ? ' · ' + g.descripcion : '');
+    s.textContent = cuantas(lista) + (g.regla ? ' · ' + (reglaTexto(g.regla) || 'sin grupos ni etiquetas') : '') + (g.descripcion ? ' · ' + g.descripcion : '');
     if (g.album) texto.append(Object.assign(document.createElement('span'), { className: 'es-album', textContent: '📖 Álbum para imprimir' }));
+    if (g.regla) texto.append(Object.assign(document.createElement('span'), { className: 'es-regla', textContent: '🏷 Se actualiza solo' }));
     texto.append(b, s);
     t.append(mosaico(lista), texto);
     cont.append(t);
@@ -673,8 +921,9 @@ function pintarGrupos() {
   h.textContent = (g.album ? '📖 ' : '') + g.nombre;
   const nota = document.createElement('span');
   nota.className = 'nota';
-  const perdidas = g.fotos.length - lista.length;
-  nota.textContent = cuantas(lista) + (perdidas ? ' (' + n(perdidas, 'ya no existe', 'ya no existen') + ')' : '');
+  const perdidas = g.regla ? 0 : g.fotos.length - lista.length;
+  nota.textContent = cuantas(lista) + (perdidas ? ' (' + n(perdidas, 'ya no existe', 'ya no existen') + ')' : '') +
+    (g.regla ? ' · se hace con ' + (reglaTexto(g.regla) || 'nada: se quitaron sus grupos y etiquetas') : '');
   const acciones = document.createElement('div');
   acciones.className = 'grupo-acciones';
   acciones.append(
@@ -687,6 +936,17 @@ function pintarGrupos() {
       if (t !== null) { g.descripcion = t; cambio(); }
     }),
     botonSeleccionarTodas(lista),
+  );
+  if (g.regla) acciones.append(
+    boton('🏷 Cambiar grupos y etiquetas', 'Elegir otros grupos o etiquetas para este grupo', () => abrirRegla({ regla: g.regla, nombre: g.nombre, grupo: g })),
+    boton('Fijar las fotos', 'Deja de actualizarse solo: se queda con las fotos que tiene ahora, y se pueden añadir o quitar a mano', () => {
+      if (!confirm('«' + g.nombre + '» se quedará con sus ' + cuantas(lista) + ' de ahora y ya no cambiará con las etiquetas. ¿Seguir?')) return;
+      g.fotos = lista.map(ruta);
+      delete g.regla;
+      cambio();
+    }),
+  );
+  acciones.append(
     boton(g.album ? 'Ya no es un álbum' : '📖 Hacer álbum', g.album
       ? 'Sigue siendo un grupo, pero no saldrá como álbum para imprimir'
       : 'Sale como álbum para imprimir con todas sus fotos (npm run proponer-albumes con la copia de «Exportar»)', () => {
@@ -695,7 +955,10 @@ function pintarGrupos() {
       aviso(g.album ? '«' + g.nombre + '» es ahora un álbum. ' + PASOS_ALBUM : '«' + g.nombre + '» ya no es un álbum.');
     }),
     boton('Eliminar el grupo', 'Las fotos no se borran: solo desaparece el grupo', () => {
-      if (!confirm('¿Eliminar el grupo «' + g.nombre + '»? Las fotos no se borran.')) return;
+      const usan = estado.grupos.filter((x) => x.regla?.grupos?.includes(g.id));
+      if (!confirm('¿Eliminar el grupo «' + g.nombre + '»? Las fotos no se borran.' +
+        (usan.length ? '\\n\\nSe usa en ' + usan.map((x) => '«' + x.nombre + '»').join(', ') + ': esas fotos dejarán de salir allí.' : ''))) return;
+      for (const x of usan) x.regla.grupos = x.regla.grupos.filter((id) => id !== g.id);
       estado.grupos = estado.grupos.filter((x) => x !== g);
       grupoAbierto = null;
       cambio();
@@ -755,6 +1018,8 @@ function listaDeFotos(lista, modo) {
       d.title = estado.desc[ruta(i)];
       pie.append(d);
     }
+    const etiquetas = ET.chips(ruta(i));
+    if (etiquetas) pie.append(etiquetas);
     fig.append(marco, pie);
     return fig;
   }));
@@ -793,10 +1058,11 @@ function pintarPie() {
   const sel = [...seleccion];
   $('pie-sel').hidden = !sel.length;
   $('n-sel').textContent = n(sel.length, 'seleccionada', 'seleccionadas') + ':';
-  $('quitar-grupo').hidden = !(vista === 'grupos' && grupoAbierto);
+  // Los grupos hechos con grupos y etiquetas no se tocan a mano.
+  $('quitar-grupo').hidden = !(vista === 'grupos' && grupoAbierto && !estado.grupos.find((g) => g.id === grupoAbierto)?.regla);
   const s = $('a-grupo');
   s.replaceChildren();
-  s.append(new Option('Añadir a grupo o álbum…', ''), ...estado.grupos.map((g) => new Option((g.album ? '📖 ' : '') + g.nombre, g.id)), new Option('+ Nuevo grupo…', '+nuevo'));
+  s.append(new Option('Añadir a grupo o álbum…', ''), ...estado.grupos.filter((g) => !g.regla).map((g) => new Option((g.album ? '📖 ' : '') + g.nombre, g.id)), new Option('+ Nuevo grupo…', '+nuevo'));
   const marcadas = [...estado.borrar];
   const bytes = marcadas.reduce((t, r) => t + (FOTOS[indicePorRuta.get(r)]?.[7] || 0), 0);
   $('resumen-borrar').textContent = marcadas.length ? n(marcadas.length, 'marcada', 'marcadas') + ' para borrar · ' + Math.round(bytes / 1048576) + ' MB' : '';
@@ -845,7 +1111,7 @@ async function añadirAGrupo(lista, id) {
     g = { id: 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), nombre, descripcion: '', fotos: [] };
     estado.grupos.push(g);
   }
-  if (!g) return;
+  if (!g || g.regla) return;
   const antes = g.fotos.length;
   g.fotos = [...new Set([...g.fotos, ...lista.map(ruta)])];
   cambio();
@@ -886,6 +1152,7 @@ for (const b of document.querySelectorAll('#pie-sel button[data-acc]')) {
     else if (acc === 'fecha') cambiarFecha(lista);
     else if (acc === 'quitar-grupo') quitarDeGrupo(lista);
     else if (acc === 'album') crearAlbum(lista);
+    else if (acc === 'etiquetas') ET.ventana(lista.map(ruta));
     else if (acc === 'limpiar') { seleccion.clear(); pintarSeleccion(); }
   };
 }
@@ -1121,6 +1388,8 @@ function mostrar() {
     ? (delDia.indexOf(i) + 1) + ' de ' + delDia.length + ' del día'
     : (posVisor + 1) + ' de ' + listaVisor.length;
   $('v-texto').textContent = estado.desc[ruta(i)] || '';
+  const etiquetas = ET.chips(ruta(i));
+  $('v-etiquetas').replaceChildren(...(etiquetas ? [etiquetas] : []));
   $('v-fav').textContent = esFav(i) ? '★ Favorita' : '☆ Favorita';
   $('v-fav').classList.toggle('si', esFav(i));
   $('v-borrar').textContent = esFav(i) ? '🗑 Protegida' : esBorrar(i) ? '🗑 Marcada para borrar' : '🗑 Borrar';
@@ -1133,7 +1402,7 @@ function mostrar() {
 }
 function abrirVisor(lista, i) {
   // En el calendario se recorre todo en orden, no solo el día.
-  listaVisor = porDia.has(DIA[i]) && lista !== aparte && vista !== 'grupos' ? fechadas : lista;
+  listaVisor = porDia.has(DIA[i]) && lista !== aparte && esCalendario() ? fechadas : lista;
   posVisor = listaVisor.indexOf(i);
   visor.classList.add('abierto');
   document.body.style.overflow = 'hidden';
@@ -1162,6 +1431,7 @@ $('v-der').onclick = () => girar(90);
 $('v-fav').onclick = () => { ponerFavorita([actual()], !esFav(actual())); mostrar(); };
 $('v-borrar').onclick = () => { marcarBorrar([actual()], !esBorrar(actual())); mostrar(); };
 $('v-desc').onclick = async () => { await describir([actual()]); mostrar(); };
+$('v-et').onclick = async () => { await ET.ventana([ruta(actual())]); if (visor.classList.contains('abierto')) mostrar(); };
 $('v-cfecha').onclick = async () => { await cambiarFecha([actual()]); if (visor.classList.contains('abierto')) mostrar(); };
 visor.addEventListener('click', (e) => { if (e.target === visor || e.target.id === 'v-medio') cerrarVisor(); });
 
@@ -1180,9 +1450,16 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     return;
   }
+  if ($('regla').classList.contains('abierta')) {
+    if (e.key === 'Escape') $('regla').classList.remove('abierta');
+    else if (e.key === 'Enter' && e.target.id === 'r-nombre') $('r-album').click();
+    else return;
+    e.preventDefault();
+    return;
+  }
   if (e.altKey || e.ctrlKey || e.metaKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'checkbox') return;
   const tecla = e.key.toLowerCase();
-  const ventana = document.querySelector('#orden.abierta, #exportado.abierta');
+  const ventana = document.querySelector('#orden.abierta, #exportado.abierta, #regla.abierta');
   if (ventana) {
     if (e.key === 'Escape') ventana.classList.remove('abierta');
     return;
@@ -1194,14 +1471,15 @@ document.addEventListener('keydown', (e) => {
     else if (tecla === 'f') $('v-fav').click();
     else if (tecla === 'b') { if (!esFav(actual())) $('v-borrar').click(); else aviso('Es favorita: no se puede marcar para borrar.'); }
     else if (tecla === 'd') $('v-desc').click();
+    else if (tecla === 'e') $('v-et').click();
     else if (tecla === 'c') $('v-cfecha').click();
     else if (tecla === 'r') girar(e.shiftKey ? -90 : 90);
     else return;
   } else if (e.key === 'Escape' && seleccion.size) {
     seleccion.clear();
     pintarSeleccion();
-  } else if (vista !== 'grupos' && e.key === 'ArrowLeft') moverMes(-1);
-  else if (vista !== 'grupos' && e.key === 'ArrowRight') moverMes(1);
+  } else if (esCalendario() && e.key === 'ArrowLeft') moverMes(-1);
+  else if (esCalendario() && e.key === 'ArrowRight') moverMes(1);
   else return;
   e.preventDefault();
 });
@@ -1237,15 +1515,19 @@ $('exportar').onclick = () => {
   const nombre = 'datos-fotos-' + sello() + '.json';
   descargar(nombre, JSON.stringify({
     tipo: 'datos-fotos', version: 1, origen: ORIGEN, exportado: new Date().toISOString(),
-    favoritas: [...estado.favoritas], borrar: [...estado.borrar], grupos: estado.grupos,
+    favoritas: [...estado.favoritas], borrar: [...estado.borrar],
+    // Los grupos hechos con grupos y etiquetas salen con sus fotos de ahora (así los leen
+    // proponer-albumes y escribir-en-fotos), y con su regla para poder importarlos.
+    grupos: estado.grupos.map((g) => (g.regla ? { ...g, fotos: fotosDeRegla(g.regla).map(ruta) } : g)),
     descripciones: estado.desc, descripcionesDias: estado.descDias, fechas: estado.fechas,
+    etiquetas: ET.datos(),
   }, null, 2));
   // Windows sabe dónde está la carpeta de Descargas (puede estar en otra unidad, como E:).
-  const ruta = '"$((New-Object -ComObject Shell.Application).NameSpace(' + "'shell:Downloads'" + ').Self.Path)\\\\' + nombre + '"';
+  const enDescargas = '"$((New-Object -ComObject Shell.Application).NameSpace(' + "'shell:Downloads'" + ').Self.Path)\\\\' + nombre + '"';
   $('x-nombre').textContent = nombre;
-  $('x-probar').textContent = 'npm run escribir-en-fotos -- --datos ' + ruta + ' --probar';
-  $('x-escribir').textContent = 'npm run escribir-en-fotos -- --datos ' + ruta;
-  $('x-proponer').textContent = 'npm run proponer-albumes -- --datos ' + ruta;
+  $('x-probar').textContent = 'npm run escribir-en-fotos -- --datos ' + enDescargas + ' --probar';
+  $('x-escribir').textContent = 'npm run escribir-en-fotos -- --datos ' + enDescargas;
+  $('x-proponer').textContent = 'npm run proponer-albumes -- --datos ' + enDescargas;
   $('exportado').classList.add('abierta');
 };
 $('cerrar-exportado').onclick = () => $('exportado').classList.remove('abierta');
@@ -1260,7 +1542,9 @@ $('fichero').onchange = async (e) => {
   try { d = JSON.parse(await fichero.text()); } catch { return aviso('Ese fichero no es un .json válido.'); }
   if (d?.tipo !== 'datos-fotos' || !Array.isArray(d.favoritas) || !Array.isArray(d.grupos)) return aviso('Ese fichero no es una copia de «Exportar».');
   if (d.origen !== ORIGEN && !confirm('La copia es de otra carpeta de fotos (' + d.origen + '). ¿Importarla igualmente?')) return;
-  if (!confirm('Se sustituyen las favoritas, grupos, descripciones, fechas y marcas de este navegador por las de la copia (' + (d.exportado || '') + '). ¿Seguir?')) return;
+  if (!confirm('Se sustituyen las favoritas, grupos, etiquetas, descripciones, fechas y marcas de este navegador por las de la copia (' + (d.exportado || '') + '). ¿Seguir?')) return;
+  // Las copias de antes de las etiquetas no las traen: entonces se dejan las que hay.
+  if (d.etiquetas && typeof d.etiquetas === 'object') ET.reemplazar(d.etiquetas);
   estado.favoritas = new Set(d.favoritas);
   estado.borrar = new Set((d.borrar || []).filter((r) => indicePorRuta.has(r)));
   estado.grupos = d.grupos;
@@ -1278,11 +1562,20 @@ document.getElementById('resumen').textContent = ORIGEN_RELATIVO + ' · ' + cuan
 {
   let pedido = decodeURIComponent(location.hash.slice(1));
   if (pedido.startsWith('grupos')) { vista = 'grupos'; grupoAbierto = pedido.split('/')[1] || null; pedido = ''; }
+  else if (pedido.startsWith('etiquetas')) {
+    // #etiquetas/<todas|alguna>/<etiqueta>,<etiqueta>: cada etiqueta va codificada (puede llevar «/»),
+    // así que se lee de la dirección tal cual, sin descodificar entera.
+    const [, modo, lista] = location.hash.slice(1).split('/');
+    vista = 'etiquetas';
+    filtroEt = { modo: modo === 'alguna' ? 'alguna' : 'todas', etiquetas: lista ? lista.split(',').map((e) => { try { return decodeURIComponent(e); } catch { return e; } }) : [] };
+    pedido = '';
+  }
   else if (pedido.startsWith('favoritas')) { vista = 'favoritas'; pedido = pedido.split('/')[1] || ''; }
   indexar();
   if (porDia.has(pedido)) { mesActual = pedido.slice(0, 7); diaElegido = pedido; }
   else if (porMes.has(pedido)) mesActual = pedido;
   pintar(true);
+  listo = true;
 }
 </script>
 </body>

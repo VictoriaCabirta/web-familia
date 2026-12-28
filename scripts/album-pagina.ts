@@ -8,7 +8,7 @@ export interface DatosEditor {
   origen: string;
   productos: unknown[];
   albumes: { id: string; titulo: string; tipo: string; n: number; inicial: unknown }[];
-  fotos: Record<string, { u: string; m: string; w: number; h: number; dia?: string; pie?: string; fav?: boolean; alt?: string[] }>;
+  fotos: Record<string, { u: string; k?: string; m: string; w: number; h: number; dia?: string; pie?: string; fav?: boolean; alt?: string[] }>;
 }
 
 export async function paginaAlbum(datos: DatosEditor): Promise<string> {
@@ -17,6 +17,8 @@ export async function paginaAlbum(datos: DatosEditor): Promise<string> {
   // Las funciones de maquetado se copian tal cual: Node ya les ha quitado los tipos.
   const funciones = [marcos, maquetarPagina, encuadre, pppEfectivos, avisosElemento].map((f) => f.toString()).join('\n\n');
   const editor = await readFile(new URL('./album-editor.js', import.meta.url), 'utf8');
+  // Etiquetas y grupos: el mismo código en el calendario, revisar-fotos y el álbum.
+  const etiquetas = await readFile(new URL('./etiquetas-pagina.js', import.meta.url), 'utf8');
   return `<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -139,6 +141,9 @@ export async function paginaAlbum(datos: DatosEditor): Promise<string> {
   <p><button id="x-copiar">Copiar la orden</button> <button data-cerrar>Cerrar</button></p>
 </dialog>
 <div id="aviso"></div>
+<script>
+${etiquetas}
+</script>
 <script>
 const DATOS = ${enScript(datos)};
 

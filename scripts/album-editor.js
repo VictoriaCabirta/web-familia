@@ -16,6 +16,8 @@ const clave = (id) => 'album:' + D.origen + ':' + id;
 const CLAVE_ULTIMO = 'album:' + D.origen + ':ultimo';
 
 let P = null; // proyecto del álbum abierto
+// Etiquetas y grupos de las fotos: los mismos que en el calendario y revisar-fotos (etiquetas-pagina.js).
+const ET = crearEtiquetas(D.origen, () => pintarPanel());
 let historial = [];
 let porRehacer = [];
 let edicionAbierta = false; // para que una edición con el teclado sea un solo paso de deshacer
@@ -425,6 +427,11 @@ function pintarPanel() {
       const f = D.fotos[e.ruta] || {};
       if (dim) s.append(el('p', 'nota', dim.ancho + ' × ' + dim.alto + ' px · ' + pppEfectivos(dim, e, e.zoom) + ' ppp a este tamaño' + (f.dia ? ' · ' + f.dia : '')));
       if (f.pie) s.append(el('p', 'nota', 'Descripción: «' + f.pie + '»'));
+      if (f.k) {
+        const etiquetas = ET.chips(f.k);
+        if (etiquetas) s.append(etiquetas);
+        s.append(fila(boton('🏷 Etiquetas y grupos…', 'Ponerle o quitarle etiquetas, y meterla en grupos (los mismos que en el calendario)', () => ET.ventana([f.k]))));
+      }
       s.append(campo('Zoom', entrada('range', e.zoom, (v) => editar(() => (e.zoom = v)), { min: 1, max: 4, step: 0.05 })));
       s.append(el('p', 'nota', recorte === e.id ? 'Encuadrando: arrastra la foto dentro del marco y usa la rueda para acercar. Esc para terminar.' : 'Doble clic en la foto para encuadrarla dentro del marco.'));
       s.append(

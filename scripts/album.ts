@@ -115,6 +115,8 @@ const fotos = Object.fromEntries(
       ruta,
       {
         u: pathToFileURL(join(origen, ruta)).href,
+        // Ruta completa: la clave de las etiquetas y los grupos (las mismas que en el calendario).
+        k: join(origen, ruta),
         m: sinMiniatura.has(ruta) ? '' : nombreMiniatura(ruta),
         w: d?.ancho ?? 0,
         h: d?.alto ?? 0,
