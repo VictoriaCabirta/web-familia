@@ -27,7 +27,7 @@ Antes de los pasos, conviene saber dónde se guarda cada cosa:
 | Descripciones y fechas corregidas | En el navegador, hasta escribirlas en las fotos | «Exportar», `escribir-en-fotos` y después `actualizar-fotos`. |
 | Fotos marcadas para borrar | En el navegador, hasta ejecutar el `.ps1` | «Mandar las marcadas a la papelera», ejecutar el `.ps1` y después `actualizar-fotos`. |
 | Grupos y álbumes hechos a mano (📖) | En el navegador | «Exportar» y `--datos` en `proponer-albumes` (o `escribir-en-fotos`, que los guarda en `privado/descripciones.json`). |
-| Etiquetas, y grupos o álbumes hechos con etiquetas | En el navegador (las ven el calendario, la revisión y el álbum) | Nada para verlas en las páginas. Para imprimir un álbum hecho con etiquetas, como los demás: «Exportar» y `--datos` en `proponer-albumes`. |
+| Etiquetas, y grupos o álbumes hechos con etiquetas | En el navegador (las ven el calendario, la revisión y el álbum) | Nada para verlas en las páginas. Para guardarlas dentro de los JPG: «Exportar» y `escribir-en-fotos`. Para imprimir un álbum hecho con etiquetas, como los demás: «Exportar» y `--datos` en `proponer-albumes`. |
 | Separar, unir y «Guardar» en la revisión | En el navegador, hasta guardarlas | «Exportar decisiones y guardadas…», `guardar-decisiones` y `actualizar-fotos`. |
 | Fotos nuevas en la carpeta | En la carpeta de fotos | `actualizar-fotos`. |
 
@@ -157,7 +157,7 @@ Se ejecutan con la red bloqueada y solo pueden escribir en `privado/`. El detall
 | `npm run revisar-fotos` | Página para revisar repetidas, ráfagas y parecidas: borrar, guardar, separar y unir. | `privado/revisar-fotos.html` |
 | `npm run ver-calendario` | Página del calendario: favoritas, borrar, grupos, álbumes hechos a mano, descripciones y fechas. | `privado/calendario-fotos.html` |
 | `npm run actualizar-fotos` | `ordenar-fotos`, `revisar-fotos` y `ver-calendario` seguidos. | Las tres cosas |
-| `npm run escribir-en-fotos -- --datos "…" [--probar]` | Escribe las descripciones y las fechas corregidas dentro de los JPG originales, con copia de los metadatos para deshacer. `--probar` solo cuenta lo que haría. | Cambios en los JPG, `privado/descripciones.json` y `privado/fechas-corregidas.json` |
+| `npm run escribir-en-fotos -- --datos "…" [--probar]` | Escribe las descripciones, las fechas corregidas y las etiquetas dentro de los JPG originales, con copia de los metadatos para deshacer. `--probar` solo cuenta lo que haría. | Cambios en los JPG, `privado/descripciones.json` y `privado/fechas-corregidas.json` |
 | `npm run guardar-decisiones -- --datos "…"` | Guarda las decisiones de la página de revisión (separar, unir) y sus fotos guardadas. `ordenar-fotos` las respeta. | `privado/decisiones-grupos.json` |
 | `npm run borrar-en-google` | Dice, cuenta por cuenta, qué fotos borradas en la carpeta se pueden borrar también en Google Fotos sin perder nada, y cuáles no. | `privado/borrar-en-google.html` |
 | `npm run comprobar-google -- --cuenta VC --takeout "…"` | Con un Takeout nuevo de una cuenta, comprueba qué se borró de verdad en Google y avisa si falta alguna foto que guardas. | `privado/comprobar-google-<cuenta>.html` |
